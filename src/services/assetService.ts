@@ -1,12 +1,98 @@
 import { db } from '../lib/db';
 import { isFirebaseConfigured, firestoreDb } from './firebase';
-import { doc, setDoc, deleteDoc, updateDoc } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
 import type { Asset, ChecklistTemplate, ChecklistItem, InspectionSchedule, User } from '../types';
 
 export const assetService = {
   // ===================== CRUD SARANA PRASARANA / ASET =====================
   async getAllAssets(): Promise<Asset[]> {
+    if (
+      isFirebaseConfigured() &&
+      firestoreDb &&
+      typeof navigator !== 'undefined' &&
+      navigator.onLine
+    ) {
+      const snapshot = await getDocs(collection(firestoreDb, 'assets'));
+      const assets = snapshot.docs.map(item => ({
+        ...item.data(),
+        id: item.id,
+      })) as Asset[];
+      await db.assets.bulkPut(assets);
+      return assets.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    }
+
     return await db.assets.orderBy('createdAt').reverse().toArray();
+  },
+
+  async getLocalAssets(): Promise<Asset[]> {
+    return await db.assets.orderBy('createdAt').reverse().toArray();
+  },
+
+  async ensureUimInventoryInFirebase(
+    assets: Asset[]
+  ): Promise<{ imported: number; skipped: number; migrated: number }> {
+    const localRecords = await db.assets.bulkGet(assets.map(asset => asset.id));
+    const localMissing = assets.filter((_, index) => !localRecords[index]);
+    if (localMissing.length > 0) {
+      await db.assets.bulkAdd(localMissing);
+    }
+
+    if (!isFirebaseConfigured() || !firestoreDb) {
+      throw new Error('Firebase belum dikonfigurasi. Data inventaris tidak dapat disimpan ke cloud.');
+    }
+    if (typeof navigator === 'undefined' || !navigator.onLine) {
+      throw new Error('Koneksi internet diperlukan untuk mengimpor inventaris ke Firebase.');
+    }
+    if (assets.length === 0) {
+      return { imported: 0, skipped: 0, migrated: 0 };
+    }
+
+    const firestore = firestoreDb;
+    const snapshot = await getDocs(collection(firestore, 'assets'));
+    const existingIds = new Set(snapshot.docs.map(item => item.id));
+    const newAssets = assets.filter(asset => !existingIds.has(asset.id));
+    const legacyAssets = snapshot.docs.filter(item => {
+      const data = item.data();
+      return item.id.startsWith('uim-k2-') && data.notes?.startsWith('Jumlah tercatat:');
+    });
+
+    const writes: Array<{ asset: Asset } | { legacyId: string }> = [
+      ...newAssets.map(asset => ({ asset })),
+      ...legacyAssets.map(item => ({ legacyId: item.id })),
+    ];
+    for (let offset = 0; offset < writes.length; offset += 450) {
+      const batch = writeBatch(firestore);
+      writes.slice(offset, offset + 450).forEach(write => {
+        if ('asset' in write) {
+          batch.set(doc(firestore, 'assets', write.asset.id), write.asset);
+        } else {
+          batch.delete(doc(firestore, 'assets', write.legacyId));
+        }
+      });
+      await batch.commit();
+    }
+
+    if (newAssets.length > 0) {
+      await db.assets.bulkPut(newAssets);
+    }
+    if (legacyAssets.length > 0) {
+      const legacyIds = legacyAssets.map(item => item.id);
+      await db.assets.bulkDelete(legacyIds);
+    }
+
+    return {
+      imported: newAssets.length,
+      skipped: assets.length - newAssets.length,
+      migrated: legacyAssets.length,
+    };
   },
 
   async getAssetById(id: string): Promise<Asset | undefined> {

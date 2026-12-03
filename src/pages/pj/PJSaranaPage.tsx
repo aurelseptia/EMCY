@@ -5,6 +5,8 @@ import { AssetModal } from '../../components/crud/AssetModal';
 import { ConfirmDeleteModal } from '../../components/crud/ConfirmDeleteModal';
 import { Modal } from '../../components/common/Modal';
 import { useToast } from '../../hooks/useToast';
+import { createUimInventoryAssets } from '../../data/uimInventory';
+import { isFirebaseConfigured } from '../../services/firebase';
 import type { Asset } from '../../types';
 import {
   Plus,
@@ -44,10 +46,24 @@ export const PJSaranaPage: React.FC = () => {
 
   const loadAssets = async () => {
     try {
+      const inventory = createUimInventoryAssets();
+      if (isFirebaseConfigured()) {
+        const result = await assetService.ensureUimInventoryInFirebase(inventory);
+        if (result.imported > 0 || result.migrated > 0) {
+          toastSuccess(
+            `${inventory.length} unit inventaris disiapkan; ${result.imported} unit baru disimpan ke Firebase.`
+          );
+        }
+      } else {
+        await assetService.ensureUimInventoryInFirebase(inventory);
+      }
+
       const data = await assetService.getAllAssets();
       setAssets(data);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      toastError(err?.message || 'Gagal memuat data sarana prasarana.');
+      setAssets(await assetService.getLocalAssets());
     } finally {
       setLoading(false);
     }
@@ -89,19 +105,53 @@ export const PJSaranaPage: React.FC = () => {
     setIsDetailModalOpen(true);
   };
 
-  const categories = ['Semua', 'Bangku/Meja', 'Elektronik', 'Transportasi', 'Fasilitas Lainnya'];
+  const categories = ['Semua', 'Mebel', 'Elektronik', 'Transportasi', 'Fasilitas Lainnya'];
+
+  const getCategoryGroup = (category: string): string => {
+    if (category === 'Bangku/Meja' || category === 'Meubel') return 'Mebel';
+    return category || 'Fasilitas Lainnya';
+  };
 
   const filteredAssets = assets.filter(asset => {
     const matchesCategory =
-      selectedCategory === 'Semua' ||
-      asset.category === selectedCategory ||
-      (selectedCategory === 'Bangku/Meja' && asset.category === 'Mebel');
+      selectedCategory === 'Semua' || getCategoryGroup(asset.category) === selectedCategory;
     const matchesSearch =
       asset.name.toLowerCase().includes(search.toLowerCase()) ||
       asset.code.toLowerCase().includes(search.toLowerCase()) ||
       asset.location.toLowerCase().includes(search.toLowerCase());
     return matchesCategory && matchesSearch;
   });
+
+  const groupedAssets = Array.from(
+    filteredAssets.reduce((rooms, asset) => {
+      const locationParts = asset.location
+        .split('/')
+        .map(part => part.trim())
+        .filter(Boolean);
+      const inventoryRoomMatch = locationParts[1]?.match(/^([0-9]+[A-Z]?|LOBY)\s*-\s*(.+)$/i);
+      const roomKey = inventoryRoomMatch
+        ? `${locationParts[0]} / ${inventoryRoomMatch[1].toUpperCase()}`
+        : asset.location.trim() || 'Lokasi belum diatur';
+      const roomLabel = inventoryRoomMatch
+        ? `${inventoryRoomMatch[1].toUpperCase()} - ${inventoryRoomMatch[2]}`
+        : asset.location.trim() || 'Lokasi belum diatur';
+      const roomSubtitle = inventoryRoomMatch ? locationParts[0] : '';
+      const room = rooms.get(roomKey) || {
+        label: roomLabel,
+        subtitle: roomSubtitle,
+        categories: new Map<string, Asset[]>(),
+      };
+      const category = getCategoryGroup(asset.category);
+      const categoryAssets = room.categories.get(category) || [];
+      categoryAssets.push(asset);
+      room.categories.set(category, categoryAssets);
+      rooms.set(roomKey, room);
+      return rooms;
+    }, new Map<string, { label: string; subtitle: string; categories: Map<string, Asset[]> }>())
+      .entries()
+  )
+    .map(([key, room]) => ({ key, ...room }))
+    .sort((roomA, roomB) => roomA.label.localeCompare(roomB.label, 'id', { numeric: true }));
 
   return (
     <div className="space-y-4">
@@ -124,6 +174,10 @@ export const PJSaranaPage: React.FC = () => {
           <span>Tambah Sarana Prasarana</span>
         </button>
       </div>
+      <p className="text-xs text-slate-500">
+        Inventaris 259 unit akan disinkronkan otomatis ke Firebase. Kondisi setiap unit belum
+        diperiksa; foto tidak disertakan.
+      </p>
 
       {/* Search Input */}
       <div className="relative">
@@ -153,72 +207,121 @@ export const PJSaranaPage: React.FC = () => {
           </button>
         ))}
       </div>
+      <p className="text-xs text-slate-500">
+        Menampilkan {filteredAssets.length} dari {assets.length} unit sarana prasarana dalam{' '}
+        {groupedAssets.length} ruangan.
+      </p>
 
-      {/* Assets Grid */}
-      {filteredAssets.length === 0 ? (
+      {groupedAssets.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-500">
           <Box size={36} className="mx-auto text-slate-300 mb-2" />
           <div className="font-bold text-slate-700">Tidak ada sarana prasarana ditemukan</div>
           <p className="text-xs text-slate-400">Tekan tombol 'Tambah Sarana Prasarana' untuk membuat data baru.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {filteredAssets.map(asset => (
-            <div
-              key={asset.id}
-              className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-amber-400 transition"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-xs font-bold text-blue-900 bg-blue-50 px-2 py-0.5 rounded-md">
-                    {asset.code}
+        <div className="space-y-6">
+          {groupedAssets.map(room => {
+            const roomAssetCount = Array.from(room.categories.values()).reduce(
+              (total, categoryAssets) => total + categoryAssets.length,
+              0
+            );
+            return (
+              <section key={room.key} className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4">
+                <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <MapPin size={17} className="mt-0.5 shrink-0 text-amber-700" />
+                    <div className="min-w-0">
+                      <h2 className="font-bold text-sm sm:text-base text-slate-900">{room.label}</h2>
+                      {room.subtitle && (
+                        <p className="text-xs text-slate-500">{room.subtitle}</p>
+                      )}
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                    {roomAssetCount} unit
                   </span>
-                  <StatusBadge status={asset.status} size="sm" />
-                </div>
-                <h3 className="font-bold text-base text-slate-900">{asset.name}</h3>
-                <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-1">
-                  <MapPin size={13} className="text-slate-400 shrink-0" />
-                  <span className="truncate">{asset.location}</span>
-                  <span>•</span>
-                  <span>Kategori {asset.category}</span>
                 </div>
 
-                {asset.notes && (
-                  <p className="text-xs text-slate-600 mt-2 line-clamp-1 italic">
-                    "{asset.notes}"
-                  </p>
-                )}
-              </div>
+                {Array.from(room.categories.entries())
+                  .sort(([categoryA], [categoryB]) =>
+                    categoryA.localeCompare(categoryB, 'id', { numeric: true })
+                  )
+                  .map(([category, categoryAssets]) => (
+                    <div key={`${room.key}-${category}`} className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-bold text-xs sm:text-sm uppercase tracking-wide text-slate-700">
+                          {category}
+                        </h3>
+                        <span className="text-xs text-slate-500">{categoryAssets.length} unit</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {categoryAssets.map(asset => {
+                          const assetLocationParts = asset.location
+                            .split('/')
+                            .map(part => part.trim())
+                            .filter(Boolean);
+                          const roomDetail = assetLocationParts.length > 2
+                            ? assetLocationParts.slice(2).join(' / ')
+                            : '';
 
-              {/* Action Buttons */}
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
-                <button
-                  onClick={() => handleOpenDetail(asset)}
-                  className="flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900"
-                >
-                  <Eye size={14} />
-                  <span>Detail</span>
-                </button>
+                          return (
+                            <div
+                              key={asset.id}
+                              className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-amber-400 transition"
+                            >
+                              <div>
+                                <div className="flex items-center justify-between gap-2 mb-2">
+                                  <span className="text-xs font-bold text-blue-900 bg-blue-50 px-2 py-0.5 rounded-md">
+                                    {asset.code}
+                                  </span>
+                                  <StatusBadge status={asset.status} size="sm" />
+                                </div>
+                                <h4 className="font-bold text-base text-slate-900">{asset.name}</h4>
+                                {roomDetail && (
+                                  <p className="text-xs text-slate-500 mt-1">Area: {roomDetail}</p>
+                                )}
+                                {asset.notes && (
+                                  <p className="text-xs text-slate-600 mt-2 line-clamp-1 italic">
+                                    "{asset.notes}"
+                                  </p>
+                                )}
+                              </div>
 
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => handleOpenEdit(asset)}
-                    className="p-1.5 rounded-lg text-slate-600 hover:text-amber-800 hover:bg-amber-50 transition"
-                    title="Edit sarana prasarana"
-                  >
-                    <Edit2 size={15} />
-                  </button>
-                  <button
-                    onClick={() => handleOpenDelete(asset)}
-                    className="p-1.5 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition"
-                    title="Hapus sarana prasarana"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
+                              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+                                <button
+                                  onClick={() => handleOpenDetail(asset)}
+                                  className="flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900"
+                                >
+                                  <Eye size={14} />
+                                  <span>Detail</span>
+                                </button>
+
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    onClick={() => handleOpenEdit(asset)}
+                                    className="p-1.5 rounded-lg text-slate-600 hover:text-amber-800 hover:bg-amber-50 transition"
+                                    title="Edit sarana prasarana"
+                                  >
+                                    <Edit2 size={15} />
+                                  </button>
+                                  <button
+                                    onClick={() => handleOpenDelete(asset)}
+                                    className="p-1.5 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition"
+                                    title="Hapus sarana prasarana"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+              </section>
+            );
+          })}
         </div>
       )}
 

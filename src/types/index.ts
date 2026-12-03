@@ -8,7 +8,7 @@ export interface User {
   createdAt: string;
 }
 
-export type AssetStatus = 'good' | 'needs_repair' | 'broken';
+export type AssetStatus = 'good' | 'needs_repair' | 'broken' | 'unchecked';
 
 export interface Asset {
   id: string;

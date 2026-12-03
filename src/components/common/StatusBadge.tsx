@@ -30,6 +30,10 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
     bgClass = 'bg-rose-100 text-rose-800 border-rose-300';
     label = 'Rusak';
     Icon = XCircle;
+  } else if (status === 'unchecked') {
+    bgClass = 'bg-slate-100 text-slate-700 border-slate-300';
+    label = 'Belum Diperiksa';
+    Icon = Clock;
   }
 
   // Follow Up Tindak Lanjut

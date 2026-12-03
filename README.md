@@ -18,6 +18,7 @@ SarprasCheck dirancang untuk menyederhanakan siklus pemeliharaan sarana dan pras
 ### 2. Penanggung Jawab Sarpras (PJ Sarpras)
 - **Verifikasi Ceklis**: Memeriksa dan memverifikasi laporan ceklis yang dikirimkan oleh OB.
 - **Monitoring Kerusakan**: Melihat daftar fasilitas yang mengalami penurunan fungsi atau kerusakan.
+- **Inventaris UIM**: Halaman Sarana PJ otomatis menyinkronkan 259 unit dari lembar per-ruang ke Firestore saat dibuka online. Tiap unit tampil sebagai data tersendiri dan dapat dicari; foto tertanam tidak diimpor dan kondisi awal ditandai belum diperiksa.
 - **Tindak Lanjut Maintenance**: Mengatur status pengerjaan ("Menunggu", "Diproses", "Selesai") serta menambahkan catatan teknisi.
 - **Penyusunan Laporan**: Mengompilasikan hasil monitoring dan perbaikan ke dalam laporan formal untuk Ketua Sarpras.
 
