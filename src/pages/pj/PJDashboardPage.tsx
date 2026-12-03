@@ -65,15 +65,11 @@ export const PJDashboardPage: React.FC = () => {
       <div className="bg-gradient-to-r from-amber-700 to-amber-900 rounded-3xl p-6 text-white shadow-xl relative overflow-hidden">
         <div className="relative z-10">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-800/80 text-amber-200 text-xs font-semibold mb-3">
-            <Wrench size={14} />
             <span>Penanggung Jawab Sarpras</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black tracking-tight">
-            Dashboard Maintenance
+            Halo, {user?.name}
           </h1>
-          <p className="mt-1 text-sm text-amber-100 max-w-md">
-            Verifikasi ceklis dari petugas OB dan koordinasikan tindak lanjut perbaikan sarana sekolah.
-          </p>
         </div>
       </div>
 

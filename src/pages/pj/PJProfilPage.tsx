@@ -47,6 +47,9 @@ export const PJProfilPage: React.FC = () => {
         </div>
       </div>
 
+      <div className="flex justify-center">
+        <PWAInstallButton />
+      </div>
 
       <button
         onClick={handleLogout}

@@ -51,7 +51,6 @@ export const OBHomePage: React.FC = () => {
       <div className="bg-gradient-to-r from-blue-900 to-slate-900 rounded-3xl p-6 text-white shadow-xl relative overflow-hidden">
         <div className="relative z-10">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-800/80 text-blue-200 text-xs font-semibold mb-3">
-            <Sparkles size={14} />
             <span>Petugas Lapangan</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black tracking-tight">

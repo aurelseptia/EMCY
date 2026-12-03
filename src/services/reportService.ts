@@ -2,6 +2,7 @@ import { db } from '../lib/db';
 import { isFirebaseConfigured, firestoreDb } from './firebase';
 import { doc, setDoc, deleteDoc, updateDoc } from 'firebase/firestore';
 import type { Report, ReportStatus } from '../types';
+import { getSignatureImageSource } from '../lib/signature';
 
 export const reportService = {
   async getAllReports(): Promise<Report[]> {
@@ -15,6 +16,8 @@ export const reportService = {
   async createReport(params: {
     title: string;
     period: string;
+    documentNumber?: string;
+    createdByNip?: string;
     inspectionIds: string[];
     createdBy: string;
     createdByName: string;
@@ -46,6 +49,8 @@ export const reportService = {
       id,
       title: params.title,
       period: params.period,
+      ...(params.documentNumber?.trim() && { documentNumber: params.documentNumber.trim() }),
+      ...(params.createdByNip?.trim() && { createdByNip: params.createdByNip.trim() }),
       inspectionIds: params.inspectionIds,
       goodCount,
       needsRepairCount,
@@ -73,12 +78,32 @@ export const reportService = {
     return report;
   },
 
-  async approveReport(reportId: string, ketuaId: string, ketuaName: string): Promise<void> {
+  async approveReport(
+    reportId: string,
+    ketuaId: string,
+    ketuaName: string,
+    signatureLink: string
+  ): Promise<void> {
+    if (!signatureLink.trim()) {
+      throw new Error('Tautan tanda tangan wajib diisi sebelum menyetujui laporan.');
+    }
+    getSignatureImageSource(signatureLink.trim());
+
+    const report = await db.reports.get(reportId);
+    if (!report) {
+      throw new Error('Laporan tidak ditemukan.');
+    }
+    if (report.reportStatus !== 'submitted') {
+      throw new Error('Laporan ini sudah diproses dan tidak lagi menunggu persetujuan.');
+    }
+
     const now = new Date().toISOString();
     const updates = {
       reportStatus: 'approved' as ReportStatus,
       approvedBy: ketuaId,
       approvedByName: ketuaName,
+      approvedBySignature: signatureLink.trim(),
+      approvedAt: now,
       updatedAt: now,
     };
 

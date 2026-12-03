@@ -1,7 +1,7 @@
 import React from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { PWAInstallButton } from '../../components/common/PWAInstallButton';
-import { User, Mail, Shield, LogOut, BarChart3, Smartphone } from 'lucide-react';
+import { Mail, LogOut, BarChart3 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 export const KetuaProfilPage: React.FC = () => {
@@ -17,7 +17,7 @@ export const KetuaProfilPage: React.FC = () => {
     <div className="space-y-4 max-w-md mx-auto">
       <div>
         <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-          Profil Ketua Sarpras
+          Profil Kepala Sarpras
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
           Informasi Akun Kepala Sarana & Prasarana Kampus.
@@ -47,6 +47,9 @@ export const KetuaProfilPage: React.FC = () => {
         </div>
       </div>
 
+      <div className="flex justify-center">
+        <PWAInstallButton />
+      </div>
 
       <button
         onClick={handleLogout}

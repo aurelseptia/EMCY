@@ -87,10 +87,10 @@ export const KetuaLaporanPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            Daftar Laporan Sarana Prasarana
+            Laporan & Persetujuan Sarana Prasarana
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Semua dokumen laporan yang diajukan oleh Penanggung Jawab Sarpras dan disahkan Kepala Sarpras.
+            Tinjau laporan dari PJ Sarpras, berikan persetujuan dan tanda tangan digital, lalu cetak surat dari halaman ini.
           </p>
         </div>
 
@@ -141,7 +141,7 @@ export const KetuaLaporanPage: React.FC = () => {
                   {report.forwardedToPrincipalAt && (
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
                       <CheckCheck size={12} />
-                      Diteruskan ke Kepsek
+                      Diteruskan ke Ketua
                     </span>
                   )}
 
@@ -174,7 +174,7 @@ export const KetuaLaporanPage: React.FC = () => {
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-900 hover:bg-purple-800 text-white font-bold transition active:scale-95 shadow-xs"
                 >
                   <Printer size={13} />
-                  <span>Buka Format Cetak Kepsek</span>
+                  <span>{report.reportStatus === 'submitted' ? 'Tinjau & Setujui' : 'Lihat / Cetak Surat'}</span>
                 </button>
               </div>
             </div>

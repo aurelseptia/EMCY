@@ -1,36 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../hooks/useAuth';
 import { assetService } from '../../services/assetService';
 import { reportService } from '../../services/reportService';
-import { inspectionService } from '../../services/inspectionService';
 import { StatusBadge } from '../../components/common/StatusBadge';
-import { KepalaSekolahReportModal } from '../../components/reports/KepalaSekolahReportModal';
-import type { Asset, Report, InspectionResult } from '../../types';
+import type { Asset, Report } from '../../types';
 import {
-  BarChart3,
-  CheckCircle2,
-  AlertTriangle,
-  XCircle,
-  FileCheck2,
   FileText,
-  Printer,
-  Layers,
   ArrowRight,
-  TrendingUp,
-  ShieldCheck,
 } from 'lucide-react';
 
 export const KetuaDashboardPage: React.FC = () => {
-  const { user } = useAuth();
   const navigate = useNavigate();
 
   const [assets, setAssets] = useState<Asset[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
-  const [defectiveItems, setDefectiveItems] = useState<InspectionResult[]>([]);
-  const [selectedReportForExport, setSelectedReportForExport] = useState<Report | null>(null);
-  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     loadData();
@@ -38,19 +21,15 @@ export const KetuaDashboardPage: React.FC = () => {
 
   const loadData = async () => {
     try {
-      const [allAssets, allReports, allDefective] = await Promise.all([
+      const [allAssets, allReports] = await Promise.all([
         assetService.getAllAssets(),
         reportService.getAllReports(),
-        inspectionService.getDefectiveItems(),
       ]);
 
       setAssets(allAssets);
       setReports(allReports);
-      setDefectiveItems(allDefective);
     } catch (err) {
       console.error(err);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -61,12 +40,7 @@ export const KetuaDashboardPage: React.FC = () => {
   const healthPercent = Math.round((goodCount / totalAssets) * 100);
 
   const pendingReports = reports.filter(r => r.reportStatus === 'submitted');
-  const approvedReports = reports.filter(r => r.reportStatus === 'approved');
-
-  const handleOpenExport = (report: Report) => {
-    setSelectedReportForExport(report);
-    setIsExportModalOpen(true);
-  };
+  const latestReport = reports[0];
 
   return (
     <div className="space-y-6">
@@ -74,15 +48,11 @@ export const KetuaDashboardPage: React.FC = () => {
       <div className="bg-gradient-to-r from-purple-900 to-slate-900 rounded-3xl p-6 text-white shadow-xl relative overflow-hidden">
         <div className="relative z-10">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-800/80 text-purple-200 text-xs font-semibold mb-3">
-            <BarChart3 size={14} />
             <span>Ketua Sarana & Prasarana</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black tracking-tight">
             Pemantauan & Evaluasi Sarpras
           </h1>
-          <p className="mt-1 text-sm text-purple-200 max-w-lg">
-            Pantau kondisi kelayakan sarana prasarana kampus secara menyeluruh, setujui laporan PJ Sarpras, dan terbitkan laporan evaluasi untuk Kepala Sarpras.
-          </p>
         </div>
       </div>
 
@@ -103,11 +73,11 @@ export const KetuaDashboardPage: React.FC = () => {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => navigate('/ketua/persetujuan')}
+              onClick={() => navigate('/ketua/laporan')}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-50 text-purple-900 hover:bg-purple-100 text-xs font-bold border border-purple-200 transition"
             >
-              <FileCheck2 size={15} />
-              <span>Persetujuan ({pendingReports.length})</span>
+              <FileText size={15} />
+              <span>Laporan ({pendingReports.length})</span>
             </button>
           </div>
         </div>
@@ -200,21 +170,6 @@ export const KetuaDashboardPage: React.FC = () => {
         </div>
 
         <div
-          onClick={() => navigate('/ketua/template')}
-          className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs cursor-pointer hover:border-purple-400 hover:shadow-md transition flex flex-col justify-between"
-        >
-          <div>
-            <h3 className="font-bold text-sm text-slate-900">Template Ceklis</h3>
-            <p className="text-xs text-slate-500 mt-1">
-              Pantau seluruh butir instrumen ceklis dan hapus jika perlu.
-            </p>
-          </div>
-          <span className="text-xs font-bold text-purple-700 mt-3 flex items-center gap-1">
-            Buka <ArrowRight size={13} />
-          </span>
-        </div>
-
-        <div
           onClick={() => navigate('/ketua/jadwal')}
           className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs cursor-pointer hover:border-purple-400 hover:shadow-md transition flex flex-col justify-between"
         >
@@ -243,76 +198,34 @@ export const KetuaDashboardPage: React.FC = () => {
             Buka <ArrowRight size={13} />
           </span>
         </div>
-      </div>
 
-      {/* Laporan untuk Kepala Sekolah Section */}
-      <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-4">
-        <div className="flex items-center justify-between">
+        <div
+          onClick={() => navigate('/ketua/laporan')}
+          className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs cursor-pointer hover:border-purple-400 hover:shadow-md transition flex flex-col justify-between"
+        >
           <div>
-            <h2 className="font-bold text-base text-slate-900">
-              Laporan Evaluasi untuk Kepala Sarpras
-            </h2>
-            <p className="text-xs text-slate-500">
-              Dokumen resmi yang telah disetujui dan siap diteruskan kepada Kepala Sarpras.
-            </p>
+            <h3 className="font-bold text-sm text-slate-900">Laporan Evaluasi Kepala Sarpras</h3>
+            {latestReport ? (
+              <>
+                <p className="text-xs font-semibold text-slate-700 mt-2 line-clamp-1">
+                  {latestReport.title}
+                </p>
+                <div className="flex items-center gap-2 mt-1.5">
+                  <StatusBadge status={latestReport.reportStatus} size="sm" />
+                  <span className="text-[11px] text-slate-500">Periode {latestReport.period}</span>
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-slate-500 mt-1">
+                Belum ada laporan evaluasi dari PJ Sarpras.
+              </p>
+            )}
           </div>
-          
+          <span className="text-xs font-bold text-purple-700 mt-3 flex items-center gap-1">
+            Buka laporan <ArrowRight size={13} />
+          </span>
         </div>
-
-        {reports.length === 0 ? (
-          <div className="text-center py-8 text-slate-400 text-sm">
-            <FileText size={32} className="mx-auto text-slate-300 mb-2" />
-            <div className="font-bold text-slate-700">Belum ada laporan masuk dari PJ Sarpras</div>
-            <p className="text-xs text-slate-400">
-              Laporan yang disusun PJ Sarpras akan muncul di sini untuk Anda verifikasi dan teruskan ke Kepala Sarpras.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {reports.map(report => (
-              <div
-                key={report.id}
-                className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hover:border-purple-300 transition"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-slate-900">
-                      {report.title}
-                    </span>
-                    <StatusBadge status={report.reportStatus} size="sm" />
-                  </div>
-                  <p className="text-xs text-slate-600 mt-1 line-clamp-1">
-                    {report.summary}
-                  </p>
-                  <div className="text-[11px] text-slate-400 mt-1">
-                    Periode: {report.period} • Disusun: {report.createdByName}
-                  </div>
-                </div>
-
-                <div className="shrink-0 flex items-center gap-2">
-                  <button
-                    onClick={() => handleOpenExport(report)}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-900 hover:bg-purple-800 text-white text-xs font-bold shadow-xs transition active:scale-95"
-                  >
-                    <Printer size={13} />
-                    <span>Format Kepala Sekolah</span>
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
-
-      {/* Modal Format Laporan Kepala Sekolah */}
-      <KepalaSekolahReportModal
-        isOpen={isExportModalOpen}
-        onClose={() => setIsExportModalOpen(false)}
-        report={selectedReportForExport}
-        assets={assets}
-        defectiveItems={defectiveItems}
-        onReportUpdated={loadData}
-      />
     </div>
   );
 };

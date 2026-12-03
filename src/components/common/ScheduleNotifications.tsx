@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { liveQuery } from 'dexie';
 import { collection, onSnapshot } from 'firebase/firestore';
-import { Bell, BellRing, CalendarClock, Check, Clock3 } from 'lucide-react';
+import { Bell, BellRing, CalendarClock, Check, Clock3, FileCheck2, FileText } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { assetService } from '../../services/assetService';
 import { db } from '../../lib/db';
 import { firestoreDb, isFirebaseConfigured } from '../../services/firebase';
-import type { InspectionSchedule, UserRole } from '../../types';
+import type { InspectionSchedule, Report, UserRole } from '../../types';
 
 type ScheduleNotification = {
   id: string;
@@ -15,7 +15,7 @@ type ScheduleNotification = {
   message: string;
   dueDate: string;
   route: string;
-  urgency: 'overdue' | 'today' | 'tomorrow';
+  urgency: 'overdue' | 'today' | 'tomorrow' | 'report' | 'approved';
 };
 
 const getWibDate = (date: Date): string => {
@@ -59,6 +59,7 @@ export const ScheduleNotifications: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [schedules, setSchedules] = useState<Array<InspectionSchedule & { asset?: { name: string; code: string } }>>([]);
+  const [reports, setReports] = useState<Report[]>([]);
   const [now, setNow] = useState(() => new Date());
   const [isOpen, setIsOpen] = useState(false);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
@@ -73,14 +74,20 @@ export const ScheduleNotifications: React.FC = () => {
     if (!user) return;
 
     let active = true;
-    const subscription = liveQuery(() => assetService.getSchedulesWithDetails()).subscribe({
-      next: schedulesWithDetails => {
-        if (active) setSchedules(schedulesWithDetails);
+    const subscription = liveQuery(async () => Promise.all([
+      assetService.getSchedulesWithDetails(),
+      db.reports.toArray(),
+    ])).subscribe({
+      next: ([schedulesWithDetails, localReports]) => {
+        if (!active) return;
+        setSchedules(schedulesWithDetails);
+        setReports(localReports);
       },
-      error: error => console.error('Gagal memuat notifikasi jadwal:', error),
+      error: error => console.error('Gagal memuat notifikasi lokal:', error),
     });
 
     let unsubscribeFirestore: (() => void) | undefined;
+    let unsubscribeReports: (() => void) | undefined;
     if (isFirebaseConfigured() && firestoreDb) {
       unsubscribeFirestore = onSnapshot(
         collection(firestoreDb, 'inspectionSchedules'),
@@ -98,12 +105,29 @@ export const ScheduleNotifications: React.FC = () => {
         },
         error => console.error('Koneksi realtime jadwal gagal:', error)
       );
+      unsubscribeReports = onSnapshot(
+        collection(firestoreDb, 'reports'),
+        snapshot => {
+          const changes = snapshot.docChanges();
+          const incoming = changes
+            .filter(change => change.type !== 'removed')
+            .map(change => ({ ...change.doc.data(), id: change.doc.id } as Report));
+          const removed = changes.filter(change => change.type === 'removed').map(change => change.doc.id);
+
+          void db.transaction('rw', db.reports, async () => {
+            if (incoming.length) await db.reports.bulkPut(incoming);
+            if (removed.length) await db.reports.bulkDelete(removed);
+          }).catch(error => console.error('Gagal memperbarui notifikasi laporan realtime:', error));
+        },
+        error => console.error('Koneksi realtime laporan gagal:', error)
+      );
     }
 
     return () => {
       active = false;
       subscription.unsubscribe();
       unsubscribeFirestore?.();
+      unsubscribeReports?.();
     };
   }, [user]);
 
@@ -127,7 +151,7 @@ export const ScheduleNotifications: React.FC = () => {
     if (!user) return [];
     const today = getWibDate(now);
 
-    return schedules.flatMap(schedule => {
+    const scheduleNotifications = schedules.flatMap<ScheduleNotification>(schedule => {
       if (schedule.status === 'completed') return [];
       if (user.role === 'ob' && schedule.assignedTo && schedule.assignedTo !== user.uid) return [];
 
@@ -156,8 +180,34 @@ export const ScheduleNotifications: React.FC = () => {
         route: getSchedulesRoute(user.role),
         urgency,
       }];
-    }).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  }, [now, schedules, user]);
+    });
+
+    const reportNotifications = reports.flatMap<ScheduleNotification>(report => {
+      if (user.role === 'ketua_sarpras' && report.reportStatus === 'submitted') {
+        return [{
+          id: `report-submitted-${report.id}`,
+          title: 'Laporan menunggu persetujuan',
+          message: `${report.title} diajukan oleh ${report.createdByName}.`,
+          dueDate: report.createdAt.slice(0, 10),
+          route: '/ketua/laporan',
+          urgency: 'report' as const,
+        }];
+      }
+      if (user.role === 'pj_sarpras' && report.createdBy === user.uid && report.reportStatus === 'approved') {
+        return [{
+          id: `report-approved-${report.id}`,
+          title: 'Laporan telah disetujui',
+          message: `${report.title} telah disetujui oleh ${report.approvedByName ?? 'Ketua Sarpras'}.`,
+          dueDate: (report.approvedAt ?? report.updatedAt ?? report.createdAt).slice(0, 10),
+          route: '/pj/laporan',
+          urgency: 'approved' as const,
+        }];
+      }
+      return [];
+    });
+
+    return [...scheduleNotifications, ...reportNotifications].sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+  }, [now, reports, schedules, user]);
 
   useEffect(() => {
     if (browserPermission !== 'granted' || !user || notifications.length === 0) return;
@@ -249,8 +299,8 @@ export const ScheduleNotifications: React.FC = () => {
         >
           <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
             <div>
-              <h2 className="text-sm font-bold">Notifikasi Jadwal</h2>
-              <p className="text-[11px] text-slate-500">Waktu Indonesia Barat (WIB)</p>
+              <h2 className="text-sm font-bold">Notifikasi</h2>
+              <p className="text-[11px] text-slate-500">Jadwal & laporan • WIB</p>
             </div>
             {unreadCount > 0 && (
               <button
@@ -267,8 +317,8 @@ export const ScheduleNotifications: React.FC = () => {
             {notifications.length === 0 ? (
               <div className="px-5 py-8 text-center">
                 <CalendarClock size={26} className="mx-auto mb-2 text-slate-300" />
-                <p className="text-sm font-semibold text-slate-700">Belum ada pengingat jadwal</p>
-                <p className="mt-1 text-xs text-slate-500">Pengingat muncul sehari sebelum, pada hari jadwal, atau jika terlambat.</p>
+                <p className="text-sm font-semibold text-slate-700">Belum ada notifikasi baru</p>
+                <p className="mt-1 text-xs text-slate-500">Pengingat jadwal dan perubahan laporan akan muncul di sini secara realtime.</p>
               </div>
             ) : (
               notifications.map(notification => {
@@ -291,9 +341,19 @@ export const ScheduleNotifications: React.FC = () => {
                         ? 'bg-rose-100 text-rose-700'
                         : notification.urgency === 'today'
                           ? 'bg-amber-100 text-amber-700'
-                          : 'bg-blue-100 text-blue-700'
+                          : notification.urgency === 'approved'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : notification.urgency === 'report'
+                              ? 'bg-purple-100 text-purple-700'
+                              : 'bg-blue-100 text-blue-700'
                     }`}>
-                      {notification.urgency === 'overdue' ? <Clock3 size={16} /> : <CalendarClock size={16} />}
+                      {notification.urgency === 'overdue'
+                        ? <Clock3 size={16} />
+                        : notification.urgency === 'report'
+                          ? <FileText size={16} />
+                          : notification.urgency === 'approved'
+                            ? <FileCheck2 size={16} />
+                            : <CalendarClock size={16} />}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center justify-between gap-2">

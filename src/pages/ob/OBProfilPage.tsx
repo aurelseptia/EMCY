@@ -102,6 +102,10 @@ export const OBProfilPage: React.FC = () => {
         </div>
       </div>
 
+      <div className="flex justify-center">
+        <PWAInstallButton />
+      </div>
+
       {/* Logout Action */}
       <button
         onClick={handleLogout}

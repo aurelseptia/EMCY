@@ -13,7 +13,6 @@ import {
   Wrench,
   FileText,
   Activity,
-  FileCheck2,
 } from 'lucide-react';
 
 export const BottomNav: React.FC = () => {
@@ -44,7 +43,6 @@ export const BottomNav: React.FC = () => {
     { to: '/ketua', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/ketua/laporan', label: 'Laporan', icon: FileText },
     { to: '/ketua/perbaikan', label: 'Perbaikan', icon: Activity },
-    { to: '/ketua/persetujuan', label: 'Persetujuan', icon: FileCheck2 },
     { to: '/ketua/profil', label: 'Profil', icon: User },
   ];
 
@@ -57,7 +55,10 @@ export const BottomNav: React.FC = () => {
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 shadow-lg pb-safe">
-      <div className="max-w-lg mx-auto grid grid-cols-5 h-16">
+      <div
+        className="max-w-lg mx-auto grid h-16"
+        style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+      >
         {items.map(item => {
           const Icon = item.icon;
           return (

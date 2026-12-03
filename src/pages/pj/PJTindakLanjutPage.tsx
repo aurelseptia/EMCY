@@ -63,6 +63,8 @@ export const PJTindakLanjutPage: React.FC = () => {
   const [reportPeriod, setReportPeriod] = useState(
     new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
   );
+  const [reportDocumentNumber, setReportDocumentNumber] = useState('');
+  const [reportCreatorNip, setReportCreatorNip] = useState('');
   const [reportSummary, setReportSummary] = useState('');
   const [reportRecommendations, setReportRecommendations] = useState('');
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
@@ -166,6 +168,10 @@ export const PJTindakLanjutPage: React.FC = () => {
       toastError('Ringkasan laporan tidak boleh kosong.');
       return;
     }
+    if (!reportDocumentNumber.trim() || !reportCreatorNip.trim()) {
+      toastError('Nomor dokumen dan NIP Penanggung Jawab Sarpras wajib diisi.');
+      return;
+    }
 
     setIsSubmittingReport(true);
     try {
@@ -180,6 +186,8 @@ export const PJTindakLanjutPage: React.FC = () => {
       await reportService.createReport({
         title: reportTitle,
         period: reportPeriod,
+        documentNumber: reportDocumentNumber,
+        createdByNip: reportCreatorNip,
         inspectionIds,
         createdBy: user.uid,
         createdByName: user.name,
@@ -493,6 +501,34 @@ export const PJTindakLanjutPage: React.FC = () => {
               required
               value={reportPeriod}
               onChange={e => setReportPeriod(e.target.value)}
+              className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Nomor Dokumen <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              value={reportDocumentNumber}
+              onChange={e => setReportDocumentNumber(e.target.value)}
+              placeholder="Masukkan nomor surat secara manual"
+              className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              NIP Penanggung Jawab Sarpras <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              value={reportCreatorNip}
+              onChange={e => setReportCreatorNip(e.target.value)}
+              placeholder="Masukkan NIP secara manual"
               className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
             />
           </div>

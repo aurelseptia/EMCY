@@ -128,6 +128,8 @@ export interface Report {
   id: string;
   title: string;
   period: string;
+  documentNumber?: string;
+  createdByNip?: string;
   inspectionIds: string[];
   goodCount?: number;
   needsRepairCount?: number;
@@ -137,6 +139,8 @@ export interface Report {
   createdByName: string;
   approvedBy?: string; // ketua uid
   approvedByName?: string;
+  approvedBySignature?: string;
+  approvedAt?: string;
   reportStatus: ReportStatus;
   summary: string;
   recommendations?: string;

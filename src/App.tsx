@@ -37,7 +37,6 @@ import { KetuaJadwalPage } from './pages/ketua/KetuaJadwalPage';
 import { KetuaRiwayatPage } from './pages/ketua/KetuaRiwayatPage';
 import { KetuaLaporanPage } from './pages/ketua/KetuaLaporanPage';
 import { KetuaPerbaikanPage } from './pages/ketua/KetuaPerbaikanPage';
-import { KetuaPersetujuanPage } from './pages/ketua/KetuaPersetujuanPage';
 import { KetuaProfilPage } from './pages/ketua/KetuaProfilPage';
 
 // Component for Root & Wildcard Redirection
@@ -117,7 +116,7 @@ export default function App() {
               <Route path="/ketua/riwayat" element={<KetuaRiwayatPage />} />
               <Route path="/ketua/laporan" element={<KetuaLaporanPage />} />
               <Route path="/ketua/perbaikan" element={<KetuaPerbaikanPage />} />
-              <Route path="/ketua/persetujuan" element={<KetuaPersetujuanPage />} />
+              <Route path="/ketua/persetujuan" element={<Navigate to="/ketua/laporan" replace />} />
               <Route path="/ketua/profil" element={<KetuaProfilPage />} />
             </Route>
           </Route>

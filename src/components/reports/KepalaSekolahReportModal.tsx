@@ -1,10 +1,11 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Modal } from '../common/Modal';
-import { StatusBadge } from '../common/StatusBadge';
 import type { Report, Asset, InspectionResult } from '../../types';
-import { Printer, Share2, CheckCheck, FileText, Building2 } from 'lucide-react';
+import { Printer, Share2, CheckCheck, FileText, PenLine } from 'lucide-react';
 import { reportService } from '../../services/reportService';
 import { useToast } from '../../hooks/useToast';
+import { getSignatureImageSource } from '../../lib/signature';
+import { useAuth } from '../../hooks/useAuth';
 
 interface KepalaSekolahReportModalProps {
   isOpen: boolean;
@@ -23,13 +24,50 @@ export const KepalaSekolahReportModal: React.FC<KepalaSekolahReportModalProps> =
   defectiveItems = [],
   onReportUpdated,
 }) => {
-  const { success: toastSuccess } = useToast();
+  const { user } = useAuth();
+  const { success: toastSuccess, error: toastError } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
+  const [signatureLink, setSignatureLink] = useState('');
+  const [signedSignature, setSignedSignature] = useState<string | null>(null);
+  const [signedByName, setSignedByName] = useState<string | null>(null);
+  const [signedAt, setSignedAt] = useState<string | null>(null);
+  const [isSigning, setIsSigning] = useState(false);
+
+  useEffect(() => {
+    setSignatureLink(report?.approvedBySignature || '');
+    setSignedSignature(null);
+    setSignedByName(null);
+    setSignedAt(null);
+  }, [report?.id, report?.approvedBySignature]);
 
   if (!report) return null;
 
+  const displayedSignature = signedSignature || report.approvedBySignature;
+  const approvalDate = report.approvedAt || signedAt;
+
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleSignReport = async () => {
+    if (!user) {
+      toastError('Silakan masuk untuk menandatangani laporan.');
+      return;
+    }
+
+    setIsSigning(true);
+    try {
+      await reportService.approveReport(report.id, user.uid, user.name, signatureLink);
+      setSignedSignature(signatureLink.trim());
+      setSignedByName(user.name);
+      setSignedAt(new Date().toISOString());
+      toastSuccess('Surat berhasil ditandatangani secara digital dan disetujui.');
+      onReportUpdated?.();
+    } catch (error) {
+      toastError(error instanceof Error ? error.message : 'Gagal menandatangani surat.');
+    } finally {
+      setIsSigning(false);
+    }
   };
 
   const handleForwardToPrincipal = async () => {
@@ -66,23 +104,21 @@ export const KepalaSekolahReportModal: React.FC<KepalaSekolahReportModalProps> =
           {/* Kop Surat Resmi */}
           <div className="border-b-4 border-double border-slate-900 pb-4 text-center space-y-1">
             <div className="flex items-center justify-center gap-2 mb-1">
-              <Building2 size={26} className="text-slate-900" />
+              <img
+                src="https://lppm.mahardika.ac.id/mahardika-logo.png"
+                alt="Logo Yayasan Pengembangan Ilmu"
+                className="w-10 h-10 object-contain"
+              />
               <h2 className="text-base sm:text-lg font-black tracking-wide uppercase">
-                PEMERINTAH PROVINSI DAERAH KHUSUS
+                Yayasan Pengembangan Ilmu Mahardika
               </h2>
             </div>
-            <h3 className="text-sm sm:text-base font-extrabold uppercase tracking-wide">
-              DINAS PENDIDIKAN - UNIT MONITORING SARANA PRASARANA
-            </h3>
-            <p className="text-xs text-slate-600">
-              Jalan Pendidikan No. 01, Kompleks Kampus Sekolah • Email: sarpras@sekolah.sch.id
-            </p>
           </div>
 
           {/* Nomor & Perihal */}
           <div className="flex flex-col sm:flex-row justify-between text-xs text-slate-800 gap-2 border-b border-slate-200 pb-3">
             <div>
-              <div><strong>Nomor Dokumen:</strong> 421/SARPRAS-EVAL/{new Date().getFullYear()}</div>
+              <div><strong>Nomor Dokumen:</strong> {report.documentNumber || '—'}</div>
               <div><strong>Lampiran:</strong> 1 (Satu) Berkas Rekapitulasi Kondisi</div>
               <div><strong>Perihal:</strong> Laporan Monitoring & Pemeliharaan Sarana Prasarana</div>
             </div>
@@ -149,20 +185,72 @@ export const KepalaSekolahReportModal: React.FC<KepalaSekolahReportModalProps> =
                 <div className="mt-12 font-bold text-slate-900 underline underline-offset-4">
                   {report.createdByName || 'PJ Sarpras Sekolah'}
                 </div>
-                <div className="text-[10px] text-slate-500">NIP. 19850412 201001 1 008</div>
+                <div className="text-[10px] text-slate-500">NIP. {report.createdByNip || '—'}</div>
               </div>
 
               <div>
                 <div className="font-medium text-slate-500">Disetujui & Diteruskan Oleh:</div>
                 <div className="font-bold text-slate-900 mt-0.5">Ketua Sarana Prasarana</div>
-                <div className="mt-12 font-bold text-slate-900 underline underline-offset-4">
-                  {report.approvedByName || 'Ketua Sarpras Sekolah'}
+                {displayedSignature ? (
+                  <img
+                    src={getSignatureImageSource(displayedSignature)}
+                    alt={`Tanda tangan digital ${report.approvedByName || signedByName || 'Ketua Sarana Prasarana'}`}
+                    className="mx-auto mt-2 h-16 max-w-40 object-contain"
+                  />
+                ) : (
+                  <div className="mt-16 border-b border-slate-400" />
+                )}
+                <div className="mt-1 font-bold text-slate-900 underline underline-offset-4">
+                  {report.approvedByName || signedByName || 'Ketua Sarpras Sekolah'}
                 </div>
-                <div className="text-[10px] text-slate-500">NIP. 19780215 200312 1 002</div>
+                {approvalDate && (
+                  <div className="text-[10px] text-slate-500">
+                    Disetujui {new Date(approvalDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
+                  </div>
+                )}
               </div>
             </div>
           </div>
         </div>
+
+        {report.reportStatus === 'submitted' && !displayedSignature && (
+          <section className="space-y-3 rounded-xl border border-purple-200 bg-purple-50/60 p-4 print:hidden">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <PenLine size={16} className="text-purple-800" />
+                Tanda Tangani Surat Secara Digital
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                Masukkan tautan file tanda tangan Ketua dari Google Drive. Setelah disetujui, tanda tangan tercantum pada surat dan ikut tercetak.
+              </p>
+            </div>
+            <label htmlFor={`report-signature-${report.id}`} className="sr-only">
+              Tautan tanda tangan digital
+            </label>
+            <input
+              id={`report-signature-${report.id}`}
+              type="url"
+              value={signatureLink}
+              onChange={event => setSignatureLink(event.target.value)}
+              placeholder="https://drive.google.com/file/d/..."
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 outline-none transition focus:border-purple-700 focus:ring-2 focus:ring-purple-100"
+            />
+            <p className="text-[11px] text-slate-500">
+              Atur akses file menjadi “Siapa saja yang memiliki link”.
+            </p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleSignReport}
+                disabled={!signatureLink.trim() || isSigning}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-purple-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-purple-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <PenLine size={14} />
+                {isSigning ? 'Menandatangani...' : 'Tanda Tangani & Setujui'}
+              </button>
+            </div>
+          </section>
+        )}
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">

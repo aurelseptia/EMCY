@@ -41,30 +41,38 @@ export default function AppStartup({ children }: AppStartupProps) {
       }
     }, 15000);
 
-    const unsubscribe = onAuthStateChanged(
-      auth,
-      () => {
-        if (!active) return;
+    const unsubscribe = firebaseAuth
+      ? onAuthStateChanged(
+          firebaseAuth,
+          () => {
+            if (!active) return;
 
-        authReady = true;
-        window.clearTimeout(timeoutTimer);
-        finishIfReady();
-      },
-      () => {
-        if (!active) return;
+            authReady = true;
+            window.clearTimeout(timeoutTimer);
+            finishIfReady();
+          },
+          () => {
+            if (!active) return;
 
-        window.clearTimeout(timeoutTimer);
-        setError(
-          "Gagal memeriksa sesi akun. Silakan coba lagi."
-        );
-      }
-    );
+            window.clearTimeout(timeoutTimer);
+            setError(
+              "Gagal memeriksa sesi akun. Silakan coba lagi."
+            );
+          }
+        )
+      : undefined;
+
+    if (!firebaseAuth) {
+      authReady = true;
+      window.clearTimeout(timeoutTimer);
+      finishIfReady();
+    }
 
     return () => {
       active = false;
       window.clearTimeout(minimumTimer);
       window.clearTimeout(timeoutTimer);
-      unsubscribe();
+      unsubscribe?.();
     };
   }, [attempt]);
 
