@@ -1,0 +1,113 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function userRole() {
+      return isSignedIn() && exists(userDocPath())
+        ? get(userDocPath()).data.role
+        : null;
+    }
+
+    function isOB() {
+      return userRole() == 'ob';
+    }
+
+    function isPJ() {
+      return userRole() == 'pj_sarpras';
+    }
+
+    function isKetua() {
+      return userRole() == 'ketua_sarpras';
+    }
+
+    function isManager() {
+      return isPJ() || isKetua();
+    }
+
+    // Koleksi pengguna: pendaftaran mandiri dibatasi hanya role 'ob' (UAT M-1)
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isManager());
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'ob';
+      allow update: if isKetua()
+        || (isSignedIn()
+          && request.auth.uid == uid
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.uid == resource.data.uid);
+      allow delete: if isKetua();
+    }
+
+    // Koleksi sarana prasarana / aset
+    match /assets/{assetId} {
+      allow read: if isSignedIn();
+      allow create, delete: if isManager();
+      allow update: if isManager()
+        || (isOB()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'lastInspectionAt', 'updatedAt']));
+    }
+
+    // Koleksi template ceklis
+    match /checklistTemplates/{templateId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isManager();
+    }
+
+    // Koleksi jadwal pemeriksaan
+    match /inspectionSchedules/{scheduleId} {
+      allow read: if isSignedIn();
+      allow create, delete: if isManager();
+      allow update: if isManager()
+        || (isOB()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'updatedAt']));
+    }
+
+    // Koleksi pemeriksaan (inspeksi)
+    match /inspections/{inspectionId} {
+      allow read: if isManager() || (isOB() && resource.data.obId == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.obId == request.auth.uid;
+      allow update: if isManager() || (isOB() && resource.data.obId == request.auth.uid);
+      allow delete: if isKetua();
+    }
+
+    // Koleksi butir hasil pemeriksaan
+    match /inspectionResults/{resultId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn();
+      allow delete: if isKetua();
+    }
+
+    // Koleksi tindak lanjut perbaikan
+    match /maintenanceFollowUps/{followUpId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isManager();
+    }
+
+    // Koleksi laporan resmi: hanya Ketua Sarpras yang boleh menyetujui ('approved')
+    match /reports/{reportId} {
+      allow read: if isManager();
+      allow create: if isManager()
+        && request.resource.data.reportStatus != 'approved';
+      allow update: if isKetua()
+        || (isPJ()
+          && request.resource.data.reportStatus != 'approved'
+          && resource.data.reportStatus != 'approved');
+      allow delete: if isManager();
+    }
+
+    // Tolak semua akses ke koleksi lain secara default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
