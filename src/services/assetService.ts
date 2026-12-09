@@ -1,0 +1,561 @@
+import { db } from '../lib/db';
+import { isFirebaseConfigured, firestoreDb } from './firebase';
+import { uploadAssetPhoto } from './storageService';
+import { isOnlineAndFirebaseReady, stripUndefined, syncService } from './syncService';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  query,
+  setDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import type { Asset, ChecklistTemplate, ChecklistItem, InspectionSchedule, User } from '../types';
+import { normalizeAssetCategory } from '../lib/assetGrouping';
+
+export const assetService = {
+  // ===================== CRUD SARANA PRASARANA / ASET =====================
+  async getAllAssets(): Promise<Asset[]> {
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        const snapshot = await getDocs(collection(firestoreDb, 'assets'));
+        const assets = snapshot.docs.map(item => ({
+          ...item.data(),
+          id: item.id,
+        })) as Asset[];
+        if (assets.length > 0) {
+          await db.assets.bulkPut(assets);
+        }
+      } catch (err) {
+        console.warn('Firebase assets pull failed, using local cache:', err);
+      }
+    }
+
+    return await db.assets.orderBy('createdAt').reverse().toArray();
+  },
+
+  async getLocalAssets(): Promise<Asset[]> {
+    return await db.assets.orderBy('createdAt').reverse().toArray();
+  },
+
+  async ensureUimInventoryInFirebase(
+    assets: Asset[]
+  ): Promise<{ imported: number; skipped: number; migrated: number }> {
+    const localRecords = await db.assets.bulkGet(assets.map(asset => asset.id));
+    const localMissing = assets.filter((_, index) => !localRecords[index]);
+    if (localMissing.length > 0) {
+      await db.assets.bulkAdd(localMissing);
+    }
+
+    if (!isFirebaseConfigured() || !firestoreDb) {
+      throw new Error('Firebase belum dikonfigurasi. Data inventaris tidak dapat disimpan ke cloud.');
+    }
+    if (typeof navigator === 'undefined' || !navigator.onLine) {
+      throw new Error('Koneksi internet diperlukan untuk mengimpor inventaris ke Firebase.');
+    }
+    if (assets.length === 0) {
+      return { imported: 0, skipped: 0, migrated: 0 };
+    }
+
+    const firestore = firestoreDb;
+    const snapshot = await getDocs(collection(firestore, 'assets'));
+    const existingIds = new Set(snapshot.docs.map(item => item.id));
+    const newAssets = assets.filter(asset => !existingIds.has(asset.id));
+    const legacyAssets = snapshot.docs.filter(item => {
+      const data = item.data();
+      return item.id.startsWith('uim-k2-') && data.notes?.startsWith('Jumlah tercatat:');
+    });
+
+    const writes: Array<{ asset: Asset } | { legacyId: string }> = [
+      ...newAssets.map(asset => ({ asset })),
+      ...legacyAssets.map(item => ({ legacyId: item.id })),
+    ];
+    for (let offset = 0; offset < writes.length; offset += 450) {
+      const batch = writeBatch(firestore);
+      writes.slice(offset, offset + 450).forEach(write => {
+        if ('asset' in write) {
+          batch.set(doc(firestore, 'assets', write.asset.id), stripUndefined(write.asset));
+        } else {
+          batch.delete(doc(firestore, 'assets', write.legacyId));
+        }
+      });
+      await batch.commit();
+    }
+
+    if (newAssets.length > 0) {
+      await db.assets.bulkPut(newAssets);
+    }
+    if (legacyAssets.length > 0) {
+      const legacyIds = legacyAssets.map(item => item.id);
+      await db.assets.bulkDelete(legacyIds);
+    }
+
+    return {
+      imported: newAssets.length,
+      skipped: assets.length - newAssets.length,
+      migrated: legacyAssets.length,
+    };
+  },
+
+  async restoreUimInventory(assets: Asset[]): Promise<{ restored: number; added: number }> {
+    if (!isFirebaseConfigured() || !firestoreDb) {
+      throw new Error('Firebase belum dikonfigurasi. Data awal tidak dapat dipulihkan.');
+    }
+    if (typeof navigator === 'undefined' || !navigator.onLine) {
+      throw new Error('Koneksi internet diperlukan untuk memulihkan data awal.');
+    }
+    if (assets.length === 0 || assets.some(asset => !asset.id.startsWith('uim-k2-'))) {
+      throw new Error('Data pemulihan inventaris UIM tidak valid.');
+    }
+
+    const firestore = firestoreDb;
+    const snapshot = await getDocs(collection(firestore, 'assets'));
+    const existingIds = new Set(snapshot.docs.map(item => item.id));
+
+    for (let offset = 0; offset < assets.length; offset += 450) {
+      const batch = writeBatch(firestore);
+      assets.slice(offset, offset + 450).forEach(asset => {
+        batch.set(doc(firestore, 'assets', asset.id), stripUndefined(asset));
+      });
+      await batch.commit();
+    }
+
+    await db.assets.bulkPut(assets);
+
+    return {
+      restored: assets.length,
+      added: assets.filter(asset => !existingIds.has(asset.id)).length,
+    };
+  },
+
+  async getAssetById(id: string): Promise<Asset | undefined> {
+    return await db.assets.get(id);
+  },
+
+  async createAsset(asset: Omit<Asset, 'id' | 'createdAt'>): Promise<Asset> {
+    const id = 'asset-' + Date.now();
+    const now = new Date().toISOString();
+
+    let resolvedPhotoUrl = asset.photoUrl;
+    if (resolvedPhotoUrl && isOnlineAndFirebaseReady()) {
+      const uploaded = await uploadAssetPhoto(id, resolvedPhotoUrl);
+      resolvedPhotoUrl = uploaded.url;
+    }
+
+    const newAsset: Asset = {
+      ...asset,
+      photoUrl: resolvedPhotoUrl,
+      id,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await db.assets.put(newAsset);
+
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'assets', id), stripUndefined(newAsset));
+      } catch (err) {
+        console.warn('Firebase asset sync failed, queued for retry:', err);
+        await syncService.enqueue('assets', 'create', newAsset, id);
+      }
+    } else {
+      await syncService.enqueue('assets', 'create', newAsset, id);
+    }
+    return newAsset;
+  },
+
+  async updateAsset(id: string, updates: Partial<Asset>): Promise<void> {
+    const now = new Date().toISOString();
+
+    let resolvedPhotoUrl = updates.photoUrl;
+    if (resolvedPhotoUrl && isOnlineAndFirebaseReady()) {
+      const uploaded = await uploadAssetPhoto(id, resolvedPhotoUrl);
+      resolvedPhotoUrl = uploaded.url;
+    }
+
+    const updateData: Partial<Asset> = {
+      ...updates,
+      ...(updates.photoUrl !== undefined ? { photoUrl: resolvedPhotoUrl } : {}),
+      updatedAt: now,
+    };
+    await db.assets.update(id, updateData);
+
+    const payload = { id, ...updateData };
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'assets', id), stripUndefined(payload), { merge: true });
+      } catch (err) {
+        console.warn('Firebase asset update failed, queued for retry:', err);
+        await syncService.enqueue('assets', 'update', payload, id);
+      }
+    } else {
+      await syncService.enqueue('assets', 'update', payload, id);
+    }
+  },
+
+  async updateAssetStatus(assetId: string, status: Asset['status']): Promise<void> {
+    await this.updateAsset(assetId, {
+      status,
+      lastInspectionAt: new Date().toISOString(),
+    });
+  },
+
+  async deleteAsset(id: string): Promise<void> {
+    await db.assets.delete(id);
+
+    // Hapus juga jadwal terkait aset ini
+    const relatedSchedules = await db.inspectionSchedules.where('assetId').equals(id).toArray();
+    await db.inspectionSchedules.where('assetId').equals(id).delete();
+
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        const batch = writeBatch(firestoreDb);
+        batch.delete(doc(firestoreDb, 'assets', id));
+        for (const sch of relatedSchedules) {
+          batch.delete(doc(firestoreDb, 'inspectionSchedules', sch.id));
+        }
+        await batch.commit();
+      } catch (err) {
+        console.warn('Firebase asset delete failed, queued for retry:', err);
+        await syncService.enqueue('assets', 'delete', { id }, id);
+        for (const sch of relatedSchedules) {
+          await syncService.enqueue('inspectionSchedules', 'delete', { id: sch.id }, sch.id);
+        }
+      }
+    } else {
+      await syncService.enqueue('assets', 'delete', { id }, id);
+      for (const sch of relatedSchedules) {
+        await syncService.enqueue('inspectionSchedules', 'delete', { id: sch.id }, sch.id);
+      }
+    }
+  },
+
+  // ===================== CRUD TEMPLATE CEKLIS =====================
+  async getAllTemplates(): Promise<ChecklistTemplate[]> {
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        const snapshot = await getDocs(collection(firestoreDb, 'checklistTemplates'));
+        const cloudTemplates: ChecklistTemplate[] = [];
+        const cloudItemsByTemplate: Array<{ templateId: string; items: ChecklistItem[] }> = [];
+
+        for (const item of snapshot.docs) {
+          const raw = item.data() as ChecklistTemplate & { items?: ChecklistItem[] };
+          const { items, ...templateMeta } = raw;
+          cloudTemplates.push({ ...templateMeta, id: item.id });
+          if (Array.isArray(items)) {
+            cloudItemsByTemplate.push({ templateId: item.id, items });
+          }
+        }
+
+        if (cloudTemplates.length > 0) {
+          await db.transaction('rw', db.checklistTemplates, db.checklistItems, async () => {
+            await db.checklistTemplates.bulkPut(cloudTemplates);
+            for (const entry of cloudItemsByTemplate) {
+              await db.checklistItems.where('templateId').equals(entry.templateId).delete();
+              if (entry.items.length > 0) {
+                await db.checklistItems.bulkPut(entry.items);
+              }
+            }
+          });
+        }
+      } catch (err) {
+        console.warn('Firebase templates pull failed, using local cache:', err);
+      }
+    }
+
+    return await db.checklistTemplates.orderBy('createdAt').reverse().toArray();
+  },
+
+  async getTemplateById(id: string): Promise<ChecklistTemplate | undefined> {
+    return await db.checklistTemplates.get(id);
+  },
+
+  async getTemplateByCategory(category: string): Promise<ChecklistTemplate | undefined> {
+    const templates = await this.getAllTemplates();
+    return templates.find(
+      template => normalizeAssetCategory(template.assetCategory) === normalizeAssetCategory(category)
+    );
+  },
+
+  async getScheduleById(id: string): Promise<InspectionSchedule | undefined> {
+    return await db.inspectionSchedules.get(id);
+  },
+
+  async createTemplate(
+    template: Omit<ChecklistTemplate, 'id' | 'createdAt'>,
+    items: Array<{ question: string; isRequired: boolean }>
+  ): Promise<ChecklistTemplate> {
+    const templateId = 'tpl-' + Date.now();
+    const now = new Date().toISOString();
+
+    const newTemplate: ChecklistTemplate = {
+      ...template,
+      id: templateId,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await db.checklistTemplates.put(newTemplate);
+
+    const checklistItems: ChecklistItem[] = items.map((item, index) => ({
+      id: `item-${templateId}-${index + 1}`,
+      templateId,
+      question: item.question.trim(),
+      orderNumber: index + 1,
+      isRequired: item.isRequired,
+      createdAt: now,
+    }));
+
+    await db.checklistItems.bulkAdd(checklistItems);
+
+    const firestorePayload = {
+      ...newTemplate,
+      items: checklistItems,
+    };
+
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        await setDoc(
+          doc(firestoreDb, 'checklistTemplates', templateId),
+          stripUndefined(firestorePayload)
+        );
+      } catch (err) {
+        console.warn('Firebase template create failed, queued for retry:', err);
+        await syncService.enqueue('checklistTemplates', 'create', firestorePayload, templateId);
+      }
+    } else {
+      await syncService.enqueue('checklistTemplates', 'create', firestorePayload, templateId);
+    }
+
+    return newTemplate;
+  },
+
+  async updateTemplate(
+    templateId: string,
+    templateUpdates: Partial<ChecklistTemplate>,
+    items?: Array<{ question: string; isRequired: boolean }>
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    await db.checklistTemplates.update(templateId, {
+      ...templateUpdates,
+      updatedAt: now,
+    });
+
+    let checklistItems: ChecklistItem[] | undefined;
+    if (items) {
+      // Hapus item lama, ganti dengan yang baru
+      await db.checklistItems.where('templateId').equals(templateId).delete();
+      checklistItems = items.map((item, index) => ({
+        id: `item-${templateId}-${index + 1}-${Date.now()}`,
+        templateId,
+        question: item.question.trim(),
+        orderNumber: index + 1,
+        isRequired: item.isRequired,
+        createdAt: now,
+      }));
+      await db.checklistItems.bulkAdd(checklistItems);
+    }
+
+    const firestorePayload = {
+      id: templateId,
+      ...templateUpdates,
+      updatedAt: now,
+      ...(checklistItems ? { items: checklistItems } : {}),
+    };
+
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        await setDoc(
+          doc(firestoreDb, 'checklistTemplates', templateId),
+          stripUndefined(firestorePayload),
+          { merge: true }
+        );
+      } catch (err) {
+        console.warn('Firebase template update failed, queued for retry:', err);
+        await syncService.enqueue('checklistTemplates', 'update', firestorePayload, templateId);
+      }
+    } else {
+      await syncService.enqueue('checklistTemplates', 'update', firestorePayload, templateId);
+    }
+  },
+
+  async deleteTemplate(templateId: string): Promise<void> {
+    await db.checklistTemplates.delete(templateId);
+    await db.checklistItems.where('templateId').equals(templateId).delete();
+    const relatedSchedules = await db.inspectionSchedules
+      .where('templateId')
+      .equals(templateId)
+      .toArray();
+    await db.inspectionSchedules.where('templateId').equals(templateId).delete();
+
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        const batch = writeBatch(firestoreDb);
+        batch.delete(doc(firestoreDb, 'checklistTemplates', templateId));
+        for (const sch of relatedSchedules) {
+          batch.delete(doc(firestoreDb, 'inspectionSchedules', sch.id));
+        }
+        await batch.commit();
+      } catch (err) {
+        console.warn('Firebase template delete failed, queued for retry:', err);
+        await syncService.enqueue('checklistTemplates', 'delete', { id: templateId }, templateId);
+      }
+    } else {
+      await syncService.enqueue('checklistTemplates', 'delete', { id: templateId }, templateId);
+    }
+  },
+
+  // ===================== CRUD BUTIR CEKLIS (ITEMS) =====================
+  async getItemsByTemplateId(templateId: string): Promise<ChecklistItem[]> {
+    return await db.checklistItems
+      .where('templateId')
+      .equals(templateId)
+      .sortBy('orderNumber');
+  },
+
+  // ===================== CRUD JADWAL PEMERIKSAAN =====================
+  async getAllSchedules(): Promise<InspectionSchedule[]> {
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        const snapshot = await getDocs(collection(firestoreDb, 'inspectionSchedules'));
+        const cloudSchedules = snapshot.docs.map(item => ({
+          ...item.data(),
+          id: item.id,
+        })) as InspectionSchedule[];
+        if (cloudSchedules.length > 0) {
+          await db.inspectionSchedules.bulkPut(cloudSchedules);
+        }
+      } catch (err) {
+        console.warn('Firebase schedules pull failed, using local cache:', err);
+      }
+    }
+
+    return await db.inspectionSchedules.orderBy('dueDate').toArray();
+  },
+
+  async getLocalSchedulesWithDetails(
+    forObId?: string
+  ): Promise<Array<InspectionSchedule & { asset?: Asset; template?: ChecklistTemplate }>> {
+    let schedules = await db.inspectionSchedules.orderBy('dueDate').toArray();
+    if (forObId) {
+      schedules = schedules.filter(s => !s.assignedTo || s.assignedTo === forObId);
+    }
+
+    const assets = await db.assets.toArray();
+    const templates = await db.checklistTemplates.toArray();
+
+    const assetMap = new Map(assets.map(a => [a.id, a]));
+    const templateMap = new Map(templates.map(t => [t.id, t]));
+
+    return schedules.map(s => ({
+      ...s,
+      asset: assetMap.get(s.assetId),
+      template: templateMap.get(s.templateId),
+    }));
+  },
+
+  async getSchedulesWithDetails(
+    forObId?: string
+  ): Promise<Array<InspectionSchedule & { asset?: Asset; template?: ChecklistTemplate }>> {
+    await this.getAllSchedules();
+    return await this.getLocalSchedulesWithDetails(forObId);
+  },
+
+  async createSchedule(
+    schedule: Omit<InspectionSchedule, 'id' | 'createdAt'>
+  ): Promise<InspectionSchedule> {
+    const id = 'sch-' + Date.now();
+    const now = new Date().toISOString();
+
+    const newSchedule: InspectionSchedule = {
+      ...schedule,
+      id,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await db.inspectionSchedules.put(newSchedule);
+
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'inspectionSchedules', id), stripUndefined(newSchedule));
+      } catch (err) {
+        console.warn('Firebase schedule create failed, queued for retry:', err);
+        await syncService.enqueue('inspectionSchedules', 'create', newSchedule, id);
+      }
+    } else {
+      await syncService.enqueue('inspectionSchedules', 'create', newSchedule, id);
+    }
+
+    return newSchedule;
+  },
+
+  async updateSchedule(scheduleId: string, updates: Partial<InspectionSchedule>): Promise<void> {
+    const now = new Date().toISOString();
+    const updateData = {
+      ...updates,
+      updatedAt: now,
+    };
+    await db.inspectionSchedules.update(scheduleId, updateData);
+
+    const payload = { id: scheduleId, ...updateData };
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'inspectionSchedules', scheduleId), stripUndefined(payload), {
+          merge: true,
+        });
+      } catch (err) {
+        console.warn('Firebase schedule update failed, queued for retry:', err);
+        await syncService.enqueue('inspectionSchedules', 'update', payload, scheduleId);
+      }
+    } else {
+      await syncService.enqueue('inspectionSchedules', 'update', payload, scheduleId);
+    }
+  },
+
+  async updateScheduleStatus(
+    scheduleId: string,
+    status: InspectionSchedule['status']
+  ): Promise<void> {
+    await this.updateSchedule(scheduleId, { status });
+  },
+
+  async deleteSchedule(scheduleId: string): Promise<void> {
+    await db.inspectionSchedules.delete(scheduleId);
+
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        await deleteDoc(doc(firestoreDb, 'inspectionSchedules', scheduleId));
+      } catch (err) {
+        console.warn('Firebase schedule delete failed, queued for retry:', err);
+        await syncService.enqueue('inspectionSchedules', 'delete', { id: scheduleId }, scheduleId);
+      }
+    } else {
+      await syncService.enqueue('inspectionSchedules', 'delete', { id: scheduleId }, scheduleId);
+    }
+  },
+
+  // ===================== DAFTAR USER OB =====================
+  async getOBUsers(): Promise<User[]> {
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        const snapshot = await getDocs(
+          query(collection(firestoreDb, 'users'), where('role', '==', 'ob'))
+        );
+        const cloudUsers = snapshot.docs.map(item => ({
+          ...item.data(),
+          uid: item.id,
+        })) as User[];
+        if (cloudUsers.length > 0) {
+          await db.users.bulkPut(cloudUsers);
+        }
+      } catch (err) {
+        console.warn('Firebase OB users pull failed, using local cache:', err);
+      }
+    }
+
+    return await db.users.where('role').equals('ob').toArray();
+  },
+};
