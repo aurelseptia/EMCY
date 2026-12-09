@@ -1,0 +1,10 @@
+node_modules/
+build/
+dist/
+dev-dist/
+coverage/
+.firebase/
+.env
+.env.local
+.DS_Store
+*.log
