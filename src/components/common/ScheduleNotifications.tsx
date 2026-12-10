@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { assetService } from '../../services/assetService';
 import { db } from '../../lib/db';
+import { formatTanggalIndonesia } from '../../lib/date';
 import { firestoreDb, isFirebaseConfigured } from '../../services/firebase';
 import type { InspectionSchedule, Report, UserRole } from '../../types';
 
@@ -41,13 +42,7 @@ const getDateDifference = (date: string, today: string): number | null => {
   return Math.round((targetTime - todayTime) / 86_400_000);
 };
 
-const formatWibDate = (date: string): string =>
-  new Date(`${date}T00:00:00+07:00`).toLocaleDateString('id-ID', {
-    timeZone: 'Asia/Jakarta',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
+const formatWibDate = (date: string): string => formatTanggalIndonesia(date);
 
 const getSchedulesRoute = (role: UserRole): string => {
   if (role === 'pj_sarpras') return '/pj/jadwal';

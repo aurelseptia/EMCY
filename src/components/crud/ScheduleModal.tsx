@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from '../common/Modal';
 import { useToast } from '../../hooks/useToast';
 import { assetService } from '../../services/assetService';
+import { formatTanggalIndonesia } from '../../lib/date';
 import { normalizeAssetCategory } from '../../lib/assetGrouping';
 import type {
   InspectionSchedule,
@@ -249,6 +250,11 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
               onChange={e => setDueDate(e.target.value)}
               className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-900 bg-white"
             />
+            {dueDate && (
+              <p className="mt-1 text-[11px] font-medium text-slate-500">
+                Terpilih: <span className="text-slate-700 font-semibold">{formatTanggalIndonesia(dueDate)}</span>
+              </p>
+            )}
           </div>
 
           {/* Frekuensi */}

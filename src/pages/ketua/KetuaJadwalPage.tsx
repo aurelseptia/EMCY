@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { assetService } from '../../services/assetService';
+import { formatTanggalIndonesia } from '../../lib/date';
 import { ConfirmDeleteModal } from '../../components/crud/ConfirmDeleteModal';
 import { Modal } from '../../components/common/Modal';
 import { useToast } from '../../hooks/useToast';
@@ -180,7 +181,7 @@ export const KetuaJadwalPage: React.FC = () => {
                     <span>•</span>
                     <span className="flex items-center gap-1 text-slate-500">
                       <Calendar size={13} className="text-slate-400" />
-                      Jatuh Tempo: <strong>{schedule.dueDate}</strong>
+                      Jatuh Tempo: <strong>{formatTanggalIndonesia(schedule.dueDate)}</strong>
                     </span>
                   </div>
                 </div>
@@ -261,7 +262,7 @@ export const KetuaJadwalPage: React.FC = () => {
               <div className="flex justify-between">
                 <span className="text-slate-500">Tanggal Jatuh Tempo:</span>
                 <span className="font-bold text-purple-900">
-                  {selectedScheduleDetail.dueDate}
+                  {formatTanggalIndonesia(selectedScheduleDetail.dueDate)}
                 </span>
               </div>
               <div className="flex justify-between items-center">

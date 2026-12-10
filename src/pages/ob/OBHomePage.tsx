@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { assetService } from '../../services/assetService';
+import { formatTanggalIndonesia } from '../../lib/date';
 import { inspectionService } from '../../services/inspectionService';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import type { Asset, InspectionSchedule, Inspection } from '../../types';
@@ -104,7 +105,7 @@ export const OBHomePage: React.FC = () => {
             </span>
             <span className="text-xs text-slate-500 flex items-center gap-1">
               <Calendar size={13} />
-              Jatuh Tempo: {nextSchedule.dueDate}
+              Jatuh Tempo: {formatTanggalIndonesia(nextSchedule.dueDate)}
             </span>
           </div>
           <h2 className="text-lg font-bold text-slate-900">{nextSchedule.asset.name}</h2>
