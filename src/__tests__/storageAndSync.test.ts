@@ -1,5 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { db } from '../lib/db';
+import {
+  CURRENT_RESET_VERSION,
+  FRESH_RESET_KEY,
+  clearAllLocalData,
+  db,
+  ensureFreshLocalState,
+  seedInitialData,
+} from '../lib/db';
 import { assetService } from '../services/assetService';
 import { inspectionService } from '../services/inspectionService';
 import { reportService } from '../services/reportService';
@@ -216,5 +223,44 @@ describe('Offline Sync Queue & Core Services (UAT M-3)', () => {
     const approved = await reportService.getReportById(report.id);
     expect(approved?.reportStatus).toBe('approved');
     expect(approved?.approvedBy).toBe('ketua-1');
+  });
+
+  it('ensureFreshLocalState membersihkan semua data lokal & sesi lama satu kali, dan seedInitialData tidak mengisi dummy', async () => {
+    localStorage.clear();
+    localStorage.setItem('sarpras_current_user', JSON.stringify({ uid: 'old-1' }));
+    localStorage.setItem('pwd_old@kampus.ac.id', 'sha256$abc$def');
+    await assetService.createAsset({
+      code: 'OLD-1',
+      name: 'Aset Lama',
+      category: 'Elektronik',
+      location: 'Gudang',
+      status: 'good',
+    });
+
+    const didResetFirst = await ensureFreshLocalState();
+    expect(didResetFirst).toBe(true);
+    expect(localStorage.getItem(FRESH_RESET_KEY)).toBe(CURRENT_RESET_VERSION);
+    expect(localStorage.getItem('sarpras_current_user')).toBeNull();
+    expect(localStorage.getItem('pwd_old@kampus.ac.id')).toBeNull();
+    expect(await db.assets.count()).toBe(0);
+    expect(await db.syncQueue.count()).toBe(0);
+
+    // Pemanggilan kedua tidak mereset lagi data baru yang dibuat setelah reset
+    await assetService.createAsset({
+      code: 'NEW-1',
+      name: 'Aset Baru',
+      category: 'Elektronik',
+      location: 'Ruang 1',
+      status: 'unchecked',
+    });
+    const didResetSecond = await ensureFreshLocalState();
+    expect(didResetSecond).toBe(false);
+    expect(await db.assets.count()).toBe(1);
+
+    // clearAllLocalData + seedInitialData tidak mengisi data dummy
+    await clearAllLocalData();
+    await seedInitialData();
+    expect(await db.assets.count()).toBe(0);
+    expect(await db.inspectionSchedules.count()).toBe(0);
   });
 });
