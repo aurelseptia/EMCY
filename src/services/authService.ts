@@ -290,6 +290,38 @@ export const authService = {
     return localUser;
   },
 
+  async validateSessionWithCloud(): Promise<User | null> {
+    const currentUser = this.getCurrentUser();
+    if (!currentUser) return null;
+
+    if (
+      isFirebaseConfigured() &&
+      firestoreDb &&
+      typeof navigator !== 'undefined' &&
+      navigator.onLine
+    ) {
+      try {
+        const userSnap = await getDoc(doc(firestoreDb, 'users', currentUser.uid));
+        if (!userSnap.exists()) {
+          // Akun sudah dihapus dari Firestore: bersihkan dari lokal & paksa logout
+          await db.users.delete(currentUser.uid);
+          localStorage.removeItem(`pwd_${currentUser.email.toLowerCase()}`);
+          await this.logout();
+          return null;
+        }
+        const cloudUser = { ...userSnap.data(), uid: userSnap.id } as User;
+        await db.users.put(cloudUser);
+        this.setCurrentUser(cloudUser);
+        return cloudUser;
+      } catch (err) {
+        // Jika gagal membaca karena jaringan/izin sementara, pertahankan sesi lokal
+        console.warn('Validasi sesi ke Firestore dilewati:', err);
+      }
+    }
+
+    return currentUser;
+  },
+
   async logout(): Promise<void> {
     if (isFirebaseConfigured() && firebaseAuth) {
       try {

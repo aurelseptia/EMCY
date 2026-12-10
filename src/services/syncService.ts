@@ -95,6 +95,23 @@ class SyncService {
     this.setStatus('Tersimpan lokal');
   }
 
+  public async getPendingEntityIds(entityType: SyncQueueItem['entityType']): Promise<Set<string>> {
+    const items = await db.syncQueue
+      .where('entityType')
+      .equals(entityType)
+      .filter(item => item.status === 'pending' && item.action !== 'delete')
+      .toArray();
+
+    const ids = new Set<string>();
+    for (const item of items) {
+      const id = item.data?.id || item.data?.inspection?.id;
+      if (typeof id === 'string' && id) {
+        ids.add(id);
+      }
+    }
+    return ids;
+  }
+
   public async getPendingCount(): Promise<number> {
     const pendingQueue = await db.syncQueue.where('status').equals('pending').toArray();
     const queuedInspectionIds = new Set(

@@ -10,13 +10,29 @@ export const reportService = {
     if (isOnlineAndFirebaseReady() && firestoreDb) {
       try {
         const snapshot = await getDocs(collection(firestoreDb, 'reports'));
-        const cloudReports = snapshot.docs.map(item => ({
-          ...item.data(),
-          id: item.id,
-        })) as Report[];
-        if (cloudReports.length > 0) {
-          await db.reports.bulkPut(cloudReports);
-        }
+        const cloudReports = snapshot.docs
+          .filter(item => item.id !== '_init' && !item.data()?._placeholder)
+          .map(item => ({
+            ...item.data(),
+            id: item.id,
+          })) as Report[];
+
+        const cloudIds = new Set(cloudReports.map(r => r.id));
+        const pendingIds = await syncService.getPendingEntityIds('reports');
+        const localReports = await db.reports.toArray();
+        const staleIds = localReports
+          .filter(local => !cloudIds.has(local.id) && !pendingIds.has(local.id))
+          .map(local => local.id);
+
+        await db.transaction('rw', db.reports, async () => {
+          if (staleIds.length > 0) {
+            await db.reports.bulkDelete(staleIds);
+          }
+          const safeToPut = cloudReports.filter(r => !pendingIds.has(r.id));
+          if (safeToPut.length > 0) {
+            await db.reports.bulkPut(safeToPut);
+          }
+        });
       } catch (err) {
         console.warn('Firebase reports pull failed, using local cache:', err);
       }

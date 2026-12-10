@@ -21,13 +21,29 @@ export const assetService = {
     if (isOnlineAndFirebaseReady() && firestoreDb) {
       try {
         const snapshot = await getDocs(collection(firestoreDb, 'assets'));
-        const assets = snapshot.docs.map(item => ({
-          ...item.data(),
-          id: item.id,
-        })) as Asset[];
-        if (assets.length > 0) {
-          await db.assets.bulkPut(assets);
-        }
+        const cloudAssets = snapshot.docs
+          .filter(item => item.id !== '_init' && !item.data()?._placeholder)
+          .map(item => ({
+            ...item.data(),
+            id: item.id,
+          })) as Asset[];
+
+        const cloudIds = new Set(cloudAssets.map(a => a.id));
+        const pendingIds = await syncService.getPendingEntityIds('assets');
+        const localAssets = await db.assets.toArray();
+        const staleIds = localAssets
+          .filter(local => !cloudIds.has(local.id) && !pendingIds.has(local.id))
+          .map(local => local.id);
+
+        await db.transaction('rw', db.assets, async () => {
+          if (staleIds.length > 0) {
+            await db.assets.bulkDelete(staleIds);
+          }
+          const safeToPut = cloudAssets.filter(a => !pendingIds.has(a.id));
+          if (safeToPut.length > 0) {
+            await db.assets.bulkPut(safeToPut);
+          }
+        });
       } catch (err) {
         console.warn('Firebase assets pull failed, using local cache:', err);
       }
@@ -241,6 +257,7 @@ export const assetService = {
         const cloudItemsByTemplate: Array<{ templateId: string; items: ChecklistItem[] }> = [];
 
         for (const item of snapshot.docs) {
+          if (item.id === '_init' || item.data()?._placeholder) continue;
           const raw = item.data() as ChecklistTemplate & { items?: ChecklistItem[] };
           const { items, ...templateMeta } = raw;
           cloudTemplates.push({ ...templateMeta, id: item.id });
@@ -249,17 +266,30 @@ export const assetService = {
           }
         }
 
-        if (cloudTemplates.length > 0) {
-          await db.transaction('rw', db.checklistTemplates, db.checklistItems, async () => {
-            await db.checklistTemplates.bulkPut(cloudTemplates);
-            for (const entry of cloudItemsByTemplate) {
-              await db.checklistItems.where('templateId').equals(entry.templateId).delete();
-              if (entry.items.length > 0) {
-                await db.checklistItems.bulkPut(entry.items);
-              }
+        const cloudIds = new Set(cloudTemplates.map(t => t.id));
+        const pendingIds = await syncService.getPendingEntityIds('checklistTemplates');
+        const localTemplates = await db.checklistTemplates.toArray();
+        const staleIds = localTemplates
+          .filter(local => !cloudIds.has(local.id) && !pendingIds.has(local.id))
+          .map(local => local.id);
+
+        await db.transaction('rw', db.checklistTemplates, db.checklistItems, async () => {
+          for (const staleId of staleIds) {
+            await db.checklistTemplates.delete(staleId);
+            await db.checklistItems.where('templateId').equals(staleId).delete();
+          }
+          const safeTemplates = cloudTemplates.filter(t => !pendingIds.has(t.id));
+          if (safeTemplates.length > 0) {
+            await db.checklistTemplates.bulkPut(safeTemplates);
+          }
+          for (const entry of cloudItemsByTemplate) {
+            if (pendingIds.has(entry.templateId)) continue;
+            await db.checklistItems.where('templateId').equals(entry.templateId).delete();
+            if (entry.items.length > 0) {
+              await db.checklistItems.bulkPut(entry.items);
             }
-          });
-        }
+          }
+        });
       } catch (err) {
         console.warn('Firebase templates pull failed, using local cache:', err);
       }
@@ -420,13 +450,40 @@ export const assetService = {
     if (isOnlineAndFirebaseReady() && firestoreDb) {
       try {
         const snapshot = await getDocs(collection(firestoreDb, 'inspectionSchedules'));
-        const cloudSchedules = snapshot.docs.map(item => ({
-          ...item.data(),
-          id: item.id,
-        })) as InspectionSchedule[];
-        if (cloudSchedules.length > 0) {
-          await db.inspectionSchedules.bulkPut(cloudSchedules);
+        if (snapshot.empty) {
+          // Pastikan koleksi `inspectionSchedules` terbentuk di Firebase Console saat diakses PJ/Ketua
+          try {
+            await setDoc(doc(firestoreDb, 'inspectionSchedules', '_init'), {
+              _placeholder: true,
+              createdAt: new Date().toISOString(),
+            });
+          } catch {
+            // Diabaikan jika pengguna adalah OB (tidak memiliki izin create jadwal)
+          }
         }
+        const cloudSchedules = snapshot.docs
+          .filter(item => item.id !== '_init' && !item.data()?._placeholder)
+          .map(item => ({
+            ...item.data(),
+            id: item.id,
+          })) as InspectionSchedule[];
+
+        const cloudIds = new Set(cloudSchedules.map(s => s.id));
+        const pendingIds = await syncService.getPendingEntityIds('inspectionSchedules');
+        const localSchedules = await db.inspectionSchedules.toArray();
+        const staleIds = localSchedules
+          .filter(local => !cloudIds.has(local.id) && !pendingIds.has(local.id))
+          .map(local => local.id);
+
+        await db.transaction('rw', db.inspectionSchedules, async () => {
+          if (staleIds.length > 0) {
+            await db.inspectionSchedules.bulkDelete(staleIds);
+          }
+          const safeToPut = cloudSchedules.filter(s => !pendingIds.has(s.id));
+          if (safeToPut.length > 0) {
+            await db.inspectionSchedules.bulkPut(safeToPut);
+          }
+        });
       } catch (err) {
         console.warn('Firebase schedules pull failed, using local cache:', err);
       }
@@ -548,9 +605,21 @@ export const assetService = {
           ...item.data(),
           uid: item.id,
         })) as User[];
-        if (cloudUsers.length > 0) {
-          await db.users.bulkPut(cloudUsers);
-        }
+
+        const cloudUids = new Set(cloudUsers.map(u => u.uid));
+        const localOBs = await db.users.where('role').equals('ob').toArray();
+        const staleUids = localOBs
+          .filter(local => !cloudUids.has(local.uid))
+          .map(local => local.uid);
+
+        await db.transaction('rw', db.users, async () => {
+          if (staleUids.length > 0) {
+            await db.users.bulkDelete(staleUids);
+          }
+          if (cloudUsers.length > 0) {
+            await db.users.bulkPut(cloudUsers);
+          }
+        });
       } catch (err) {
         console.warn('Firebase OB users pull failed, using local cache:', err);
       }

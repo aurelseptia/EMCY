@@ -94,7 +94,12 @@ export const ScheduleNotifications: React.FC = () => {
         snapshot => {
           const changes = snapshot.docChanges();
           const incoming = changes
-            .filter(change => change.type !== 'removed')
+            .filter(
+              change =>
+                change.type !== 'removed' &&
+                change.doc.id !== '_init' &&
+                !change.doc.data()?._placeholder
+            )
             .map(change => ({ ...change.doc.data(), id: change.doc.id } as InspectionSchedule));
           const removed = changes.filter(change => change.type === 'removed').map(change => change.doc.id);
 

@@ -247,24 +247,33 @@ export const inspectionService = {
         const snapshot = await getDocs(
           query(collection(firestoreDb, 'inspections'), where('obId', '==', obId))
         );
-        const cloudInspections = snapshot.docs.map(item => ({
-          ...item.data(),
-          id: item.id,
-          synced: true,
-        })) as Inspection[];
+        const cloudInspections = snapshot.docs
+          .filter(item => item.id !== '_init' && !item.data()?._placeholder)
+          .map(item => ({
+            ...item.data(),
+            id: item.id,
+            synced: true,
+          })) as Inspection[];
 
-        if (cloudInspections.length > 0) {
-          const localUnsynced = await db.inspections
-            .where('obId')
-            .equals(obId)
-            .filter(i => !i.synced || i.status === 'draft')
-            .toArray();
-          const protectedIds = new Set(localUnsynced.map(i => i.id));
+        const cloudIds = new Set(cloudInspections.map(i => i.id));
+        const localOBInspections = await db.inspections.where('obId').equals(obId).toArray();
+        const protectedIds = new Set(
+          localOBInspections.filter(i => !i.synced || i.status === 'draft').map(i => i.id)
+        );
+        const staleIds = localOBInspections
+          .filter(local => !cloudIds.has(local.id) && !protectedIds.has(local.id))
+          .map(local => local.id);
+
+        await db.transaction('rw', db.inspections, db.inspectionResults, async () => {
+          for (const staleId of staleIds) {
+            await db.inspections.delete(staleId);
+            await db.inspectionResults.where('inspectionId').equals(staleId).delete();
+          }
           const safeToPut = cloudInspections.filter(i => !protectedIds.has(i.id));
           if (safeToPut.length > 0) {
             await db.inspections.bulkPut(safeToPut);
           }
-        }
+        });
       } catch (err) {
         console.warn('Firebase OB inspections pull failed, using local cache:', err);
       }
@@ -282,22 +291,33 @@ export const inspectionService = {
     if (isOnlineAndFirebaseReady() && firestoreDb) {
       try {
         const snapshot = await getDocs(collection(firestoreDb, 'inspections'));
-        const cloudInspections = snapshot.docs.map(item => ({
-          ...item.data(),
-          id: item.id,
-          synced: true,
-        })) as Inspection[];
+        const cloudInspections = snapshot.docs
+          .filter(item => item.id !== '_init' && !item.data()?._placeholder)
+          .map(item => ({
+            ...item.data(),
+            id: item.id,
+            synced: true,
+          })) as Inspection[];
 
-        if (cloudInspections.length > 0) {
-          const localUnsynced = await db.inspections
-            .filter(i => !i.synced || i.status === 'draft')
-            .toArray();
-          const protectedIds = new Set(localUnsynced.map(i => i.id));
+        const cloudIds = new Set(cloudInspections.map(i => i.id));
+        const localInspections = await db.inspections.toArray();
+        const protectedIds = new Set(
+          localInspections.filter(i => !i.synced || i.status === 'draft').map(i => i.id)
+        );
+        const staleIds = localInspections
+          .filter(local => !cloudIds.has(local.id) && !protectedIds.has(local.id))
+          .map(local => local.id);
+
+        await db.transaction('rw', db.inspections, db.inspectionResults, async () => {
+          for (const staleId of staleIds) {
+            await db.inspections.delete(staleId);
+            await db.inspectionResults.where('inspectionId').equals(staleId).delete();
+          }
           const safeToPut = cloudInspections.filter(i => !protectedIds.has(i.id));
           if (safeToPut.length > 0) {
             await db.inspections.bulkPut(safeToPut);
           }
-        }
+        });
       } catch (err) {
         console.warn('Firebase all inspections pull failed, using local cache:', err);
       }
@@ -516,13 +536,29 @@ export const inspectionService = {
     if (isOnlineAndFirebaseReady() && firestoreDb) {
       try {
         const snapshot = await getDocs(collection(firestoreDb, 'maintenanceFollowUps'));
-        const cloudFollowUps = snapshot.docs.map(item => ({
-          ...item.data(),
-          id: item.id,
-        })) as MaintenanceFollowUp[];
-        if (cloudFollowUps.length > 0) {
-          await db.maintenanceFollowUps.bulkPut(cloudFollowUps);
-        }
+        const cloudFollowUps = snapshot.docs
+          .filter(item => item.id !== '_init' && !item.data()?._placeholder)
+          .map(item => ({
+            ...item.data(),
+            id: item.id,
+          })) as MaintenanceFollowUp[];
+
+        const cloudIds = new Set(cloudFollowUps.map(f => f.id));
+        const pendingIds = await syncService.getPendingEntityIds('maintenanceFollowUps');
+        const localFollowUps = await db.maintenanceFollowUps.toArray();
+        const staleIds = localFollowUps
+          .filter(local => !cloudIds.has(local.id) && !pendingIds.has(local.id))
+          .map(local => local.id);
+
+        await db.transaction('rw', db.maintenanceFollowUps, async () => {
+          if (staleIds.length > 0) {
+            await db.maintenanceFollowUps.bulkDelete(staleIds);
+          }
+          const safeToPut = cloudFollowUps.filter(f => !pendingIds.has(f.id));
+          if (safeToPut.length > 0) {
+            await db.maintenanceFollowUps.bulkPut(safeToPut);
+          }
+        });
       } catch (err) {
         console.warn('Firebase followUps pull failed, using local cache:', err);
       }
