@@ -35,6 +35,7 @@ export const KetuaTemplatePage: React.FC = () => {
 
   const loadTemplates = async () => {
     try {
+      await assetService.ensureAcChecklistTemplate();
       const data = await assetService.getAllTemplates();
       setTemplates(data);
 

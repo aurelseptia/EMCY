@@ -75,6 +75,7 @@ function getCategory(name: string): string {
     return 'Bangku/Meja';
   }
   if (
+    normalizedName === 'ac' ||
     ['infocus', 'elektronik', 'ac ', 'televisi', 'dispenser', 'pc unit', 'printer'].some(word =>
       normalizedName.includes(word)
     )

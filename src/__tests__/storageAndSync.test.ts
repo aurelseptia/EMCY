@@ -263,4 +263,18 @@ describe('Offline Sync Queue & Core Services (UAT M-3)', () => {
     expect(await db.assets.count()).toBe(0);
     expect(await db.inspectionSchedules.count()).toBe(0);
   });
+
+  it('ensureAcChecklistTemplate membuat 7 butir ceklis AC dan dipilih otomatis untuk aset AC', async () => {
+    localStorage.removeItem('emcy_deleted_tpl_ac');
+    const acTemplate = await assetService.ensureAcChecklistTemplate();
+    expect(acTemplate?.id).toBe('tpl-ac');
+    expect(acTemplate?.assetCategory).toBe('Elektronik');
+
+    const items = await assetService.getItemsByTemplateId('tpl-ac');
+    expect(items).toHaveLength(7);
+    expect(items[0].question).toMatch(/AC/i);
+
+    const matched = await assetService.getTemplateByCategory('Elektronik', 'AC Ruang Dosen');
+    expect(matched?.id).toBe('tpl-ac');
+  });
 });

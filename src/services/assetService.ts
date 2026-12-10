@@ -15,6 +15,18 @@ import {
 import type { Asset, ChecklistTemplate, ChecklistItem, InspectionSchedule, User } from '../types';
 import { normalizeAssetCategory } from '../lib/assetGrouping';
 
+export const DEFAULT_AC_TEMPLATE_ID = 'tpl-ac';
+
+export const DEFAULT_AC_CHECKLIST_QUESTIONS: Array<{ question: string; isRequired: boolean }> = [
+  { question: 'Unit AC menyala normal dan merespons remote control.', isRequired: true },
+  { question: 'Hembusan angin terasa dingin dan merata sesuai pengaturan suhu.', isRequired: true },
+  { question: 'Tidak ada kebocoran air (menetes) dari unit indoor maupun pipa pembuangan.', isRequired: true },
+  { question: 'Filter udara dan kisi-kisi unit indoor bersih serta tidak berdebu tebal.', isRequired: true },
+  { question: 'Tidak terdengar suara bising, getaran abnormal, atau bau tidak sedap.', isRequired: true },
+  { question: 'Kabel daya, stop kontak, dan sakelar/MCB AC aman serta tidak panas.', isRequired: true },
+  { question: 'Unit outdoor (kipas dan kompresor) beroperasi normal tanpa hambatan.', isRequired: true },
+];
+
 export const assetService = {
   // ===================== CRUD SARANA PRASARANA / ASET =====================
   async getAllAssets(): Promise<Asset[]> {
@@ -298,12 +310,74 @@ export const assetService = {
     return await db.checklistTemplates.orderBy('createdAt').reverse().toArray();
   },
 
+  async ensureAcChecklistTemplate(): Promise<ChecklistTemplate | null> {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('emcy_deleted_tpl_ac') === '1') {
+      return null;
+    }
+
+    const existingTemplates = await this.getAllTemplates();
+    const existingAc = existingTemplates.find(
+      t => t.id === DEFAULT_AC_TEMPLATE_ID || /\bac\b/i.test(t.name)
+    );
+    if (existingAc) {
+      return existingAc;
+    }
+
+    const now = new Date().toISOString();
+    const acTemplate: ChecklistTemplate = {
+      id: DEFAULT_AC_TEMPLATE_ID,
+      name: 'Ceklis Pemeriksaan AC',
+      assetCategory: 'Elektronik',
+      frequency: 'weekly',
+      createdBy: 'system',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const acItems: ChecklistItem[] = DEFAULT_AC_CHECKLIST_QUESTIONS.map((item, index) => ({
+      id: `item-${DEFAULT_AC_TEMPLATE_ID}-${index + 1}`,
+      templateId: DEFAULT_AC_TEMPLATE_ID,
+      question: item.question,
+      orderNumber: index + 1,
+      isRequired: item.isRequired,
+      createdAt: now,
+    }));
+
+    await db.transaction('rw', db.checklistTemplates, db.checklistItems, async () => {
+      await db.checklistTemplates.put(acTemplate);
+      await db.checklistItems.where('templateId').equals(DEFAULT_AC_TEMPLATE_ID).delete();
+      await db.checklistItems.bulkPut(acItems);
+    });
+
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      try {
+        await setDoc(
+          doc(firestoreDb, 'checklistTemplates', DEFAULT_AC_TEMPLATE_ID),
+          stripUndefined({ ...acTemplate, items: acItems })
+        );
+      } catch {
+        // Diabaikan jika user bukan PJ/Ketua (izin create template hanya untuk manager)
+      }
+    }
+
+    return acTemplate;
+  },
+
   async getTemplateById(id: string): Promise<ChecklistTemplate | undefined> {
     return await db.checklistTemplates.get(id);
   },
 
-  async getTemplateByCategory(category: string): Promise<ChecklistTemplate | undefined> {
+  async getTemplateByCategory(
+    category: string,
+    assetName?: string
+  ): Promise<ChecklistTemplate | undefined> {
     const templates = await this.getAllTemplates();
+    if (assetName && /\bac\b/i.test(assetName)) {
+      const acTemplate = templates.find(
+        t => t.id === DEFAULT_AC_TEMPLATE_ID || /\bac\b/i.test(t.name)
+      );
+      if (acTemplate) return acTemplate;
+    }
     return templates.find(
       template => normalizeAssetCategory(template.assetCategory) === normalizeAssetCategory(category)
     );
@@ -412,6 +486,9 @@ export const assetService = {
   },
 
   async deleteTemplate(templateId: string): Promise<void> {
+    if (templateId === DEFAULT_AC_TEMPLATE_ID && typeof localStorage !== 'undefined') {
+      localStorage.setItem('emcy_deleted_tpl_ac', '1');
+    }
     await db.checklistTemplates.delete(templateId);
     await db.checklistItems.where('templateId').equals(templateId).delete();
     const relatedSchedules = await db.inspectionSchedules

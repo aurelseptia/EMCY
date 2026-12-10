@@ -87,9 +87,12 @@ export const OBChecklistPage: React.FC = () => {
         return;
       }
 
+      if (/\bac\b/i.test(assetData.name)) {
+        await assetService.ensureAcChecklistTemplate();
+      }
       const tpl = schedule
         ? await assetService.getTemplateById(schedule.templateId)
-        : await assetService.getTemplateByCategory(assetData.category);
+        : await assetService.getTemplateByCategory(assetData.category, assetData.name);
       if (!tpl) {
         toastError(`Template ceklis untuk "${assetData.name}" belum tersedia.`);
         navigate('/ob/pemeriksaan');
