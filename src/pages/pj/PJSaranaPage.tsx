@@ -47,6 +47,18 @@ export const PJSaranaPage: React.FC = () => {
 
   const loadAssets = async () => {
     try {
+      const inventory = createUimInventoryAssets();
+      if (isFirebaseConfigured()) {
+        const result = await assetService.ensureUimInventoryInFirebase(inventory);
+        if (result.imported > 0 || result.migrated > 0) {
+          toastSuccess(
+            `${inventory.length} unit inventaris disiapkan; ${result.imported} unit baru disimpan ke Firebase.`
+          );
+        }
+      } else {
+        await assetService.ensureUimInventoryInFirebase(inventory);
+      }
+
       const data = await assetService.getAllAssets();
       setAssets(data);
     } catch (err: any) {
