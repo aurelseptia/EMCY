@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authService, type RegisterParams, type LoginParams } from '../services/authService';
+import { ensureFreshLocalState } from '../lib/db';
 import type { User, UserRole } from '../types';
 
 interface AuthContextType {
@@ -18,10 +19,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Muat user dari storage lokal saat app mulai
-    const currentUser = authService.getCurrentUser();
-    setUser(currentUser);
-    setLoading(false);
+    let active = true;
+    const initSession = async () => {
+      // Pastikan cache/data lama di browser dibersihkan sekali untuk uji coba baru
+      await ensureFreshLocalState();
+      // Muat user lokal lalu validasi ke Firestore saat online agar akun terhapus otomatis keluar
+      const validatedUser = await authService.validateSessionWithCloud();
+      if (active) {
+        setUser(validatedUser);
+        setLoading(false);
+      }
+    };
+    initSession();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const getDefaultRouteForRole = (role: UserRole): string => {
