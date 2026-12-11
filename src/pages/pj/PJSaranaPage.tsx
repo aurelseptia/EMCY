@@ -3,6 +3,7 @@ import { assetService } from '../../services/assetService';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { AssetModal } from '../../components/crud/AssetModal';
 import { ConfirmDeleteModal } from '../../components/crud/ConfirmDeleteModal';
+import { SarprasImportModal } from '../../components/crud/SarprasImportModal';
 import { Modal } from '../../components/common/Modal';
 import { useToast } from '../../hooks/useToast';
 import { createUimInventoryAssets } from '../../data/uimInventory';
@@ -18,6 +19,7 @@ import {
   Eye,
   Box,
   RotateCcw,
+  CloudDownload,
 } from 'lucide-react';
 
 export const PJSaranaPage: React.FC = () => {
@@ -37,6 +39,7 @@ export const PJSaranaPage: React.FC = () => {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRestoreModalOpen, setIsRestoreModalOpen] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
+  const [isSarprasModalOpen, setIsSarprasModalOpen] = useState(false);
 
   const [selectedAssetDetail, setSelectedAssetDetail] = useState<Asset | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
@@ -152,6 +155,14 @@ export const PJSaranaPage: React.FC = () => {
         </div>
 
         <div className="flex flex-col sm:flex-row gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsSarprasModalOpen(true)}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-blue-50 text-blue-800 border border-blue-300 text-xs sm:text-sm font-bold transition active:scale-95"
+          >
+            <CloudDownload size={16} />
+            <span>Tarik Data Sarpras</span>
+          </button>
           <button
             type="button"
             onClick={() => setIsRestoreModalOpen(true)}
@@ -436,6 +447,14 @@ export const PJSaranaPage: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <SarprasImportModal
+        isOpen={isSarprasModalOpen}
+        onClose={() => setIsSarprasModalOpen(false)}
+        onImported={async () => {
+          setAssets(await assetService.getAllAssets());
+        }}
+      />
     </div>
   );
 };
