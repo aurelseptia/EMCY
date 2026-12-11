@@ -20,6 +20,13 @@ export interface Asset {
   notes?: string;
   photoUrl?: string;
   lastInspectionAt?: string;
+  sarprasLocationId?: number;
+  sarprasProductId?: number;
+  sarprasQty?: number;
+  sarprasConditionGood?: number;
+  sarprasConditionNotGood?: number;
+  sarprasConditionBad?: number;
+  sarprasSyncedAt?: string;
   createdAt: string;
   updatedAt?: string;
 }
