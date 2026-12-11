@@ -821,7 +821,11 @@ export const assetService = {
   async getSchedulesWithDetails(
     forObId?: string
   ): Promise<Array<InspectionSchedule & { asset?: Asset; template?: ChecklistTemplate }>> {
-    await this.getAllSchedules();
+    await Promise.all([
+      this.getAllSchedules(),
+      this.getAllAssets(),
+      this.ensureDefaultChecklistTemplates(),
+    ]);
     return await this.getLocalSchedulesWithDetails(forObId);
   },
 

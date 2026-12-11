@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../common/Modal';
 import { useToast } from '../../hooks/useToast';
-import { assetService } from '../../services/assetService';
+import { assetService, DEFAULT_AC_TEMPLATE_ID } from '../../services/assetService';
 import { formatTanggalIndonesia } from '../../lib/date';
 import { normalizeAssetCategory } from '../../lib/assetGrouping';
 import type {
@@ -34,6 +34,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   const [obUsers, setObUsers] = useState<User[]>([]);
 
   const [assetId, setAssetId] = useState('');
+  const [assetSearch, setAssetSearch] = useState('');
   const [templateId, setTemplateId] = useState('');
   const [assignedTo, setAssignedTo] = useState('');
   const [dueDate, setDueDate] = useState('');
@@ -41,24 +42,56 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   const [status, setStatus] = useState<ScheduleStatus>('pending');
   const [isLoading, setIsLoading] = useState(false);
 
+  const pickBestTemplateId = (
+    targetAsset: Asset | undefined,
+    allTemplates: ChecklistTemplate[]
+  ): string => {
+    if (!targetAsset) return '';
+    const cat = normalizeAssetCategory(targetAsset.category);
+    const matching = allTemplates.filter(
+      t => normalizeAssetCategory(t.assetCategory) === cat
+    );
+    if (matching.length === 0) return '';
+    if (/\bac\b/i.test(targetAsset.name)) {
+      const ac = matching.find(
+        t => t.id === DEFAULT_AC_TEMPLATE_ID || /\bac\b/i.test(t.name)
+      );
+      if (ac) return ac.id;
+    } else {
+      const nonAc = matching.find(
+        t => t.id !== DEFAULT_AC_TEMPLATE_ID && !/\bac\b/i.test(t.name)
+      );
+      if (nonAc) return nonAc.id;
+    }
+    return matching[0].id;
+  };
+
   useEffect(() => {
-    loadOptions();
-  }, [isOpen]);
+    if (!isOpen) return;
+    setAssetSearch('');
+    void loadOptions();
+  }, [isOpen, scheduleToEdit]);
 
   const loadOptions = async () => {
     try {
+      await assetService.ensureDefaultChecklistTemplates();
       const [allAssets, allTemplates, allObs] = await Promise.all([
         assetService.getAllAssets(),
         assetService.getAllTemplates(),
         assetService.getOBUsers(),
       ]);
-      setAssets(allAssets);
+      const sortedAssets = [...allAssets].sort((a, b) => {
+        const locCmp = (a.location || '').localeCompare(b.location || '', 'id');
+        if (locCmp !== 0) return locCmp;
+        return (a.name || '').localeCompare(b.name || '', 'id');
+      });
+      setAssets(sortedAssets);
       setTemplates(allTemplates);
       setObUsers(allObs);
 
       if (scheduleToEdit) {
         setAssetId(scheduleToEdit.assetId);
-        const scheduledAsset = allAssets.find(asset => asset.id === scheduleToEdit.assetId);
+        const scheduledAsset = sortedAssets.find(asset => asset.id === scheduleToEdit.assetId);
         const matchingTemplates = allTemplates.filter(
           template =>
             scheduledAsset &&
@@ -68,22 +101,16 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
         setTemplateId(
           matchingTemplates.some(template => template.id === scheduleToEdit.templateId)
             ? scheduleToEdit.templateId
-            : matchingTemplates[0]?.id || ''
+            : pickBestTemplateId(scheduledAsset, allTemplates)
         );
         setAssignedTo(scheduleToEdit.assignedTo || '');
         setDueDate(scheduleToEdit.dueDate);
         setFrequency(scheduleToEdit.frequency);
         setStatus(scheduleToEdit.status);
       } else {
-        const defaultAsset = allAssets[0];
-        const matchingTemplates = allTemplates.filter(
-          template =>
-            defaultAsset &&
-            normalizeAssetCategory(template.assetCategory) ===
-              normalizeAssetCategory(defaultAsset.category)
-        );
+        const defaultAsset = sortedAssets[0];
         setAssetId(defaultAsset?.id || '');
-        setTemplateId(matchingTemplates[0]?.id || '');
+        setTemplateId(pickBestTemplateId(defaultAsset, allTemplates));
         setAssignedTo(allObs[0]?.uid || '');
         setDueDate(new Date().toISOString().split('T')[0]);
         setFrequency('daily');
@@ -93,6 +120,16 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       console.error(err);
     }
   };
+
+  const filteredAssets = assets.filter(a => {
+    const q = assetSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      a.name.toLowerCase().includes(q) ||
+      a.code.toLowerCase().includes(q) ||
+      a.location.toLowerCase().includes(q)
+    );
+  });
 
   const selectedAsset = assets.find(asset => asset.id === assetId);
   const matchingTemplates = templates.filter(
@@ -167,28 +204,48 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Pilih Sarana Prasarana */}
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-slate-700">
             Sarana Prasarana <span className="text-rose-500">*</span>
           </label>
+          <input
+            type="text"
+            value={assetSearch}
+            onChange={e => {
+              const q = e.target.value;
+              setAssetSearch(q);
+              const lowered = q.trim().toLowerCase();
+              const nextFiltered = assets.filter(
+                a =>
+                  !lowered ||
+                  a.name.toLowerCase().includes(lowered) ||
+                  a.code.toLowerCase().includes(lowered) ||
+                  a.location.toLowerCase().includes(lowered)
+              );
+              if (nextFiltered.length > 0 && !nextFiltered.some(a => a.id === assetId)) {
+                const first = nextFiltered[0];
+                setAssetId(first.id);
+                setTemplateId(pickBestTemplateId(first, templates));
+              }
+            }}
+            placeholder="Filter ruangan, nama barang, atau kode..."
+            className="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:outline-hidden focus:ring-2 focus:ring-blue-900"
+          />
           <select
             required
             value={assetId}
             onChange={e => {
               const nextAssetId = e.target.value;
               const nextAsset = assets.find(asset => asset.id === nextAssetId);
-              const nextTemplate = templates.find(
-                template =>
-                  nextAsset &&
-                  normalizeAssetCategory(template.assetCategory) ===
-                    normalizeAssetCategory(nextAsset.category)
-              );
               setAssetId(nextAssetId);
-              setTemplateId(nextTemplate?.id || '');
+              setTemplateId(pickBestTemplateId(nextAsset, templates));
             }}
             className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-900 bg-white"
           >
-            {assets.map(a => (
+            {filteredAssets.length === 0 && (
+              <option value="">Tidak ada sarana prasarana ditemukan</option>
+            )}
+            {filteredAssets.map(a => (
               <option key={a.id} value={a.id}>
                 [{a.code}] {a.name} — {a.location}
               </option>
