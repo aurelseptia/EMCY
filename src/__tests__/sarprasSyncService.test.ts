@@ -117,4 +117,44 @@ describe('sarprasSyncService', () => {
     expect(mapped.code).toBe('SRP-5');
     expect(mapped.name).toBe('Barang #5');
   });
+
+  it('syncs all stocks across multiple rooms with location full_name resolution', async () => {
+    const locations = [
+      {
+        id: 17,
+        name: 'Ruang Tata Usaha',
+        full_name: 'Kampus 1 - Gedung A - Ruang Tata Usaha',
+        parent_id: 6,
+        is_room: true,
+        unit_id: 1,
+        length_m: 4,
+        width_m: 5,
+      },
+    ];
+
+    const stocks: SarprasStock[] = [
+      sampleStock,
+      {
+        ...sampleStock,
+        id: 99,
+        location_id: 25,
+        product_id: 9,
+        qty: 3,
+        condition_good: 3,
+        condition_not_good: 0,
+        condition_bad: 0,
+        product: { id: 9, code: 'PRJ-01', name: 'Proyektor Epson', category: 'Elektronik' },
+        location: { id: 25, name: 'Lab Komputer' },
+      },
+    ];
+
+    const result = await sarprasSyncService.syncAllStocksToAssets(locations, stocks);
+    expect(result).toEqual({ imported: 2, updated: 0, total: 2, roomCount: 2 });
+
+    const asset1 = await db.assets.get(buildSarprasAssetId(17, 5));
+    const asset2 = await db.assets.get(buildSarprasAssetId(25, 9));
+    expect(asset1?.location).toBe('Kampus 1 - Gedung A - Ruang Tata Usaha');
+    expect(asset2?.location).toBe('Lab Komputer');
+    expect(asset2?.status).toBe('good');
+  });
 });

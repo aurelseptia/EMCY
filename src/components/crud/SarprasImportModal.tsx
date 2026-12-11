@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   CloudDownload,
+  Layers,
   Loader2,
   MapPin,
   RefreshCw,
@@ -44,6 +45,8 @@ export const SarprasImportModal: React.FC<SarprasImportModalProps> = ({
   const [locationDetail, setLocationDetail] = useState<SarprasLocationDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [syncAllStatus, setSyncAllStatus] = useState<string | null>(null);
 
   const checkAndLoad = async (nonPublic = includeNonPublic, forceRefresh = false) => {
     setCheckingConnection(true);
@@ -113,6 +116,41 @@ export const SarprasImportModal: React.FC<SarprasImportModalProps> = ({
       toastError(err?.message || 'Gagal menyinkronkan aset ruangan ke EMCY.');
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleImportAllRooms = async () => {
+    setSyncingAll(true);
+    setSyncAllStatus('Mengambil daftar lokasi dan seluruh stok dari API Sarpras...');
+    try {
+      const [allLocations, allStocks] = await Promise.all([
+        sarprasService.getAllLocations({ rooms_only: false, forceRefresh: true }),
+        sarprasService.getAllStocks(),
+      ]);
+
+      if (allStocks.length === 0) {
+        toastError('Tidak ada data stok aset yang ditemukan di API Sarpras.');
+        return;
+      }
+
+      setSyncAllStatus(`Menyimpan ${allStocks.length} aset ke EMCY...`);
+      const result = await sarprasSyncService.syncAllStocksToAssets(
+        allLocations,
+        allStocks,
+        (saved, total) => {
+          setSyncAllStatus(`Menyimpan ${saved}/${total} aset ke EMCY...`);
+        }
+      );
+
+      toastSuccess(
+        `Berhasil menyinkronkan ${result.total} aset dari ${result.roomCount} ruangan (${result.imported} baru, ${result.updated} diperbarui).`
+      );
+      await onImported();
+    } catch (err: any) {
+      toastError(err?.message || 'Gagal menyinkronkan seluruh ruangan dari API Sarpras.');
+    } finally {
+      setSyncingAll(false);
+      setSyncAllStatus(null);
     }
   };
 
@@ -310,23 +348,39 @@ export const SarprasImportModal: React.FC<SarprasImportModalProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100">
               <p className="text-[11px] text-slate-500">
-                Data hanya dibaca dari Sarpras (read-only) dan disimpan sebagai snapshot di EMCY.
+                {syncAllStatus ||
+                  'Data hanya dibaca dari Sarpras (read-only) dan disimpan sebagai snapshot di EMCY.'}
               </p>
-              <button
-                type="button"
-                onClick={() => void handleImportRoom()}
-                disabled={!locationDetail || locationDetail.stocks.length === 0 || syncing}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold transition disabled:opacity-50 shrink-0"
-              >
-                {syncing ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <CloudDownload size={14} />
-                )}
-                <span>{syncing ? 'Menyinkronkan...' : 'Sinkronkan Ruangan ke EMCY'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleImportAllRooms()}
+                  disabled={syncing || syncingAll || loadingLocations}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold transition disabled:opacity-50 shrink-0"
+                >
+                  {syncingAll ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Layers size={14} />
+                  )}
+                  <span>{syncingAll ? 'Menyinkronkan Semua...' : 'Sinkronkan Semua Ruangan'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleImportRoom()}
+                  disabled={!locationDetail || locationDetail.stocks.length === 0 || syncing || syncingAll}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold transition disabled:opacity-50 shrink-0"
+                >
+                  {syncing ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <CloudDownload size={14} />
+                  )}
+                  <span>{syncing ? 'Menyinkronkan...' : 'Sinkronkan Ruangan Ini'}</span>
+                </button>
+              </div>
             </div>
           </>
         )}

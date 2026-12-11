@@ -4,7 +4,7 @@ import { normalizeAssetCategory } from '../lib/assetGrouping';
 import { firestoreDb } from './firebase';
 import { isOnlineAndFirebaseReady, stripUndefined, syncService } from './syncService';
 import type { Asset, AssetStatus } from '../types';
-import type { SarprasLocationDetail, SarprasStock } from '../types/sarpras';
+import type { SarprasLocation, SarprasLocationDetail, SarprasStock } from '../types/sarpras';
 
 export function buildSarprasAssetId(locationId: number, productId: number): string {
   return `sarpras-loc-${locationId}-prod-${productId}`;
@@ -68,6 +68,44 @@ export interface SarprasSyncResult {
   total: number;
 }
 
+export interface SarprasSyncAllResult extends SarprasSyncResult {
+  roomCount: number;
+}
+
+async function persistMappedAssets(
+  mappedAssets: Asset[],
+  onBatchProgress?: (saved: number, total: number) => void
+): Promise<void> {
+  await db.assets.bulkPut(mappedAssets);
+
+  if (isOnlineAndFirebaseReady() && firestoreDb) {
+    const firestore = firestoreDb;
+    try {
+      let saved = 0;
+      for (let offset = 0; offset < mappedAssets.length; offset += 450) {
+        const chunk = mappedAssets.slice(offset, offset + 450);
+        const batch = writeBatch(firestore);
+        chunk.forEach(asset => {
+          batch.set(doc(firestore, 'assets', asset.id), stripUndefined(asset), { merge: true });
+        });
+        await batch.commit();
+        saved += chunk.length;
+        onBatchProgress?.(saved, mappedAssets.length);
+      }
+    } catch (err) {
+      console.warn('Firebase Sarpras sync failed, queued for retry:', err);
+      for (const asset of mappedAssets) {
+        await syncService.enqueue('assets', 'update', asset, asset.id);
+      }
+    }
+  } else {
+    for (const asset of mappedAssets) {
+      await syncService.enqueue('assets', 'update', asset, asset.id);
+    }
+    onBatchProgress?.(mappedAssets.length, mappedAssets.length);
+  }
+}
+
 export const sarprasSyncService = {
   /**
    * Menyinkronkan daftar stok aset dari satu ruangan Sarpras ke tabel lokal (Dexie)
@@ -95,30 +133,66 @@ export const sarprasSyncService = {
       return mapSarprasStockToAsset(locationDetail, stock, existing, syncedAt);
     });
 
-    await db.assets.bulkPut(mappedAssets);
-
-    if (isOnlineAndFirebaseReady() && firestoreDb) {
-      const firestore = firestoreDb;
-      try {
-        for (let offset = 0; offset < mappedAssets.length; offset += 450) {
-          const batch = writeBatch(firestore);
-          mappedAssets.slice(offset, offset + 450).forEach(asset => {
-            batch.set(doc(firestore, 'assets', asset.id), stripUndefined(asset), { merge: true });
-          });
-          await batch.commit();
-        }
-      } catch (err) {
-        console.warn('Firebase Sarpras sync failed, queued for retry:', err);
-        for (const asset of mappedAssets) {
-          await syncService.enqueue('assets', 'update', asset, asset.id);
-        }
-      }
-    } else {
-      for (const asset of mappedAssets) {
-        await syncService.enqueue('assets', 'update', asset, asset.id);
-      }
-    }
+    await persistMappedAssets(mappedAssets);
 
     return { imported, updated, total: mappedAssets.length };
+  },
+
+  /**
+   * Menyinkronkan seluruh stok aset lintas semua ruangan sekaligus menggunakan
+   * hasil GET /locations + GET /stocks (hemat kuota rate-limit API Sarpras).
+   */
+  async syncAllStocksToAssets(
+    locations: SarprasLocation[],
+    stocks: SarprasStock[],
+    onBatchProgress?: (saved: number, total: number) => void
+  ): Promise<SarprasSyncAllResult> {
+    if (stocks.length === 0) {
+      return { imported: 0, updated: 0, total: 0, roomCount: 0 };
+    }
+
+    const locationMap = new Map<number, SarprasLocation>(locations.map(loc => [loc.id, loc]));
+    const dedupedStocks = new Map<string, SarprasStock>();
+    for (const stock of stocks) {
+      dedupedStocks.set(buildSarprasAssetId(stock.location_id, stock.product_id), stock);
+    }
+
+    const uniqueEntries = Array.from(dedupedStocks.entries());
+    const ids = uniqueEntries.map(([id]) => id);
+    const existingRecords = await db.assets.bulkGet(ids);
+    const syncedAt = new Date().toISOString();
+    const roomIds = new Set<number>();
+
+    let imported = 0;
+    let updated = 0;
+    const mappedAssets: Asset[] = uniqueEntries.map(([, stock], idx) => {
+      const existing = existingRecords[idx];
+      if (existing) {
+        updated += 1;
+      } else {
+        imported += 1;
+      }
+      roomIds.add(stock.location_id);
+
+      const loc = locationMap.get(stock.location_id);
+      const locationMeta = loc
+        ? { id: loc.id, name: loc.name, full_name: loc.full_name }
+        : {
+            id: stock.location_id,
+            name: stock.location?.name || `Lokasi #${stock.location_id}`,
+            full_name: stock.location?.name || `Lokasi #${stock.location_id}`,
+          };
+
+      return mapSarprasStockToAsset(locationMeta, stock, existing, syncedAt);
+    });
+
+    await persistMappedAssets(mappedAssets, onBatchProgress);
+
+    return {
+      imported,
+      updated,
+      total: mappedAssets.length,
+      roomCount: roomIds.size,
+    };
   },
 };
