@@ -15,10 +15,12 @@ describe('sarprasService', () => {
   beforeEach(() => {
     sarprasService.clearCache();
     vi.restoreAllMocks();
+    vi.stubEnv('VITE_SARPRAS_PROXY_URL', '');
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   it('calls /api/sarpras/ping without sending API key from browser', async () => {

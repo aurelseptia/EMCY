@@ -16,6 +16,9 @@ import type { Asset, ChecklistTemplate, ChecklistItem, InspectionSchedule, User 
 import { normalizeAssetCategory } from '../lib/assetGrouping';
 
 export const DEFAULT_AC_TEMPLATE_ID = 'tpl-ac';
+export const DEFAULT_FURNITURE_TEMPLATE_ID = 'tpl-mebel';
+export const DEFAULT_ELECTRONICS_TEMPLATE_ID = 'tpl-elektronik';
+export const DEFAULT_GENERAL_TEMPLATE_ID = 'tpl-fasilitas';
 export const SKIP_UIM_AUTO_IMPORT_KEY = 'emcy_skip_uim_auto_import';
 
 export const DEFAULT_AC_CHECKLIST_QUESTIONS: Array<{ question: string; isRequired: boolean }> = [
@@ -26,6 +29,85 @@ export const DEFAULT_AC_CHECKLIST_QUESTIONS: Array<{ question: string; isRequire
   { question: 'Tidak terdengar suara bising, getaran abnormal, atau bau tidak sedap.', isRequired: true },
   { question: 'Kabel daya, stop kontak, dan sakelar/MCB AC aman serta tidak panas.', isRequired: true },
   { question: 'Unit outdoor (kipas dan kompresor) beroperasi normal tanpa hambatan.', isRequired: true },
+];
+
+export const DEFAULT_FURNITURE_CHECKLIST_QUESTIONS: Array<{ question: string; isRequired: boolean }> = [
+  { question: 'Rangka dan kaki kursi/meja kokoh, tidak bengkok, patah, atau goyang.', isRequired: true },
+  { question: 'Permukaan dudukan, sandaran, atau daun meja utuh (tidak berlubang, retak, atau tajam).', isRequired: true },
+  { question: 'Permukaan bersih serta bebas dari coretan, stiker liar, atau noda membandel.', isRequired: true },
+  { question: 'Baut, mur, atau sambungan las terpasang lengkap dan tidak longgar.', isRequired: true },
+  { question: 'Secara keseluruhan unit layak, nyaman, dan aman digunakan.', isRequired: true },
+];
+
+export const DEFAULT_ELECTRONICS_CHECKLIST_QUESTIONS: Array<{ question: string; isRequired: boolean }> = [
+  { question: 'Perangkat menyala normal dan seluruh fungsi utama bekerja dengan baik.', isRequired: true },
+  { question: 'Kabel daya, steker, dan stop kontak utuh, tidak terkelupas, dan tidak panas.', isRequired: true },
+  { question: 'Bodi/casing perangkat utuh, tidak pecah, berlubang, atau berkarat parah.', isRequired: true },
+  { question: 'Tidak terdapat suara, getaran, bau hangus, atau indikator error yang tidak normal.', isRequired: true },
+  { question: 'Perangkat bersih dari debu tebal dan aman digunakan.', isRequired: true },
+];
+
+export const DEFAULT_GENERAL_CHECKLIST_QUESTIONS: Array<{ question: string; isRequired: boolean }> = [
+  { question: 'Fisik sarana/fasilitas utuh, tidak patah, berlubang, atau rusak berat.', isRequired: true },
+  { question: 'Fungsi utama (pintu, engsel, kunci, papan tulis, lemari, dll.) berjalan lancar.', isRequired: true },
+  { question: 'Permukaan bersih dan bebas dari coretan atau kotoran yang mengganggu.', isRequired: true },
+  { question: 'Posisi penempatan rapi, stabil, dan tidak membahayakan pengguna ruangan.', isRequired: true },
+  { question: 'Secara keseluruhan sarana layak digunakan untuk kegiatan kampus.', isRequired: true },
+];
+
+const DEFAULT_TEMPLATE_DEFINITIONS: Array<{
+  id: string;
+  name: string;
+  assetCategory: string;
+  frequency: ChecklistTemplate['frequency'];
+  deletedStorageKey: string;
+  questions: Array<{ question: string; isRequired: boolean }>;
+  matchesExisting: (t: ChecklistTemplate) => boolean;
+}> = [
+  {
+    id: DEFAULT_AC_TEMPLATE_ID,
+    name: 'Ceklis Pemeriksaan AC',
+    assetCategory: 'Elektronik',
+    frequency: 'weekly',
+    deletedStorageKey: 'emcy_deleted_tpl_ac',
+    questions: DEFAULT_AC_CHECKLIST_QUESTIONS,
+    matchesExisting: t => t.id === DEFAULT_AC_TEMPLATE_ID || /\bac\b/i.test(t.name),
+  },
+  {
+    id: DEFAULT_FURNITURE_TEMPLATE_ID,
+    name: 'Ceklis Pemeriksaan Mebel (Kursi & Meja)',
+    assetCategory: 'Bangku/Meja',
+    frequency: 'weekly',
+    deletedStorageKey: 'emcy_deleted_tpl_mebel',
+    questions: DEFAULT_FURNITURE_CHECKLIST_QUESTIONS,
+    matchesExisting: t =>
+      t.id === DEFAULT_FURNITURE_TEMPLATE_ID ||
+      normalizeAssetCategory(t.assetCategory) === 'Bangku/Meja',
+  },
+  {
+    id: DEFAULT_ELECTRONICS_TEMPLATE_ID,
+    name: 'Ceklis Pemeriksaan Peralatan Elektronik',
+    assetCategory: 'Elektronik',
+    frequency: 'weekly',
+    deletedStorageKey: 'emcy_deleted_tpl_elektronik',
+    questions: DEFAULT_ELECTRONICS_CHECKLIST_QUESTIONS,
+    matchesExisting: t =>
+      t.id === DEFAULT_ELECTRONICS_TEMPLATE_ID ||
+      (t.id !== DEFAULT_AC_TEMPLATE_ID &&
+        !/\bac\b/i.test(t.name) &&
+        normalizeAssetCategory(t.assetCategory) === 'Elektronik'),
+  },
+  {
+    id: DEFAULT_GENERAL_TEMPLATE_ID,
+    name: 'Ceklis Pemeriksaan Fasilitas Umum',
+    assetCategory: 'Fasilitas Lainnya',
+    frequency: 'monthly',
+    deletedStorageKey: 'emcy_deleted_tpl_fasilitas',
+    questions: DEFAULT_GENERAL_CHECKLIST_QUESTIONS,
+    matchesExisting: t =>
+      t.id === DEFAULT_GENERAL_TEMPLATE_ID ||
+      normalizeAssetCategory(t.assetCategory) === 'Fasilitas Lainnya',
+  },
 ];
 
 export const assetService = {
@@ -433,57 +515,70 @@ export const assetService = {
     return await db.checklistTemplates.orderBy('createdAt').reverse().toArray();
   },
 
-  async ensureAcChecklistTemplate(): Promise<ChecklistTemplate | null> {
-    if (typeof localStorage !== 'undefined' && localStorage.getItem('emcy_deleted_tpl_ac') === '1') {
-      return null;
-    }
-
+  async ensureDefaultChecklistTemplates(): Promise<ChecklistTemplate[]> {
     const existingTemplates = await this.getAllTemplates();
-    const existingAc = existingTemplates.find(
-      t => t.id === DEFAULT_AC_TEMPLATE_ID || /\bac\b/i.test(t.name)
-    );
-    if (existingAc) {
-      return existingAc;
-    }
+    const ensured: ChecklistTemplate[] = [];
 
-    const now = new Date().toISOString();
-    const acTemplate: ChecklistTemplate = {
-      id: DEFAULT_AC_TEMPLATE_ID,
-      name: 'Ceklis Pemeriksaan AC',
-      assetCategory: 'Elektronik',
-      frequency: 'weekly',
-      createdBy: 'system',
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    const acItems: ChecklistItem[] = DEFAULT_AC_CHECKLIST_QUESTIONS.map((item, index) => ({
-      id: `item-${DEFAULT_AC_TEMPLATE_ID}-${index + 1}`,
-      templateId: DEFAULT_AC_TEMPLATE_ID,
-      question: item.question,
-      orderNumber: index + 1,
-      isRequired: item.isRequired,
-      createdAt: now,
-    }));
-
-    await db.transaction('rw', db.checklistTemplates, db.checklistItems, async () => {
-      await db.checklistTemplates.put(acTemplate);
-      await db.checklistItems.where('templateId').equals(DEFAULT_AC_TEMPLATE_ID).delete();
-      await db.checklistItems.bulkPut(acItems);
-    });
-
-    if (isOnlineAndFirebaseReady() && firestoreDb) {
-      try {
-        await setDoc(
-          doc(firestoreDb, 'checklistTemplates', DEFAULT_AC_TEMPLATE_ID),
-          stripUndefined({ ...acTemplate, items: acItems })
-        );
-      } catch {
-        // Diabaikan jika user bukan PJ/Ketua (izin create template hanya untuk manager)
+    for (const def of DEFAULT_TEMPLATE_DEFINITIONS) {
+      if (typeof localStorage !== 'undefined' && localStorage.getItem(def.deletedStorageKey) === '1') {
+        continue;
       }
+
+      const existing = existingTemplates.find(def.matchesExisting);
+      if (existing) {
+        ensured.push(existing);
+        continue;
+      }
+
+      const now = new Date().toISOString();
+      const template: ChecklistTemplate = {
+        id: def.id,
+        name: def.name,
+        assetCategory: def.assetCategory,
+        frequency: def.frequency,
+        createdBy: 'system',
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const items: ChecklistItem[] = def.questions.map((item, index) => ({
+        id: `item-${def.id}-${index + 1}`,
+        templateId: def.id,
+        question: item.question,
+        orderNumber: index + 1,
+        isRequired: item.isRequired,
+        createdAt: now,
+      }));
+
+      await db.transaction('rw', db.checklistTemplates, db.checklistItems, async () => {
+        await db.checklistTemplates.put(template);
+        await db.checklistItems.where('templateId').equals(def.id).delete();
+        await db.checklistItems.bulkPut(items);
+      });
+
+      if (isOnlineAndFirebaseReady() && firestoreDb) {
+        try {
+          await setDoc(
+            doc(firestoreDb, 'checklistTemplates', def.id),
+            stripUndefined({ ...template, items })
+          );
+        } catch {
+          // Diabaikan jika user bukan PJ/Ketua (izin create template hanya untuk manager)
+        }
+      }
+
+      existingTemplates.push(template);
+      ensured.push(template);
     }
 
-    return acTemplate;
+    return ensured;
+  },
+
+  async ensureAcChecklistTemplate(): Promise<ChecklistTemplate | null> {
+    const ensured = await this.ensureDefaultChecklistTemplates();
+    return (
+      ensured.find(t => t.id === DEFAULT_AC_TEMPLATE_ID || /\bac\b/i.test(t.name)) || null
+    );
   },
 
   async getTemplateById(id: string): Promise<ChecklistTemplate | undefined> {
@@ -501,8 +596,17 @@ export const assetService = {
       );
       if (acTemplate) return acTemplate;
     }
+    const normalizedCategory = normalizeAssetCategory(category);
+    const nonAcMatch = templates.find(
+      template =>
+        template.id !== DEFAULT_AC_TEMPLATE_ID &&
+        !/\bac\b/i.test(template.name) &&
+        normalizeAssetCategory(template.assetCategory) === normalizedCategory
+    );
+    if (nonAcMatch) return nonAcMatch;
+
     return templates.find(
-      template => normalizeAssetCategory(template.assetCategory) === normalizeAssetCategory(category)
+      template => normalizeAssetCategory(template.assetCategory) === normalizedCategory
     );
   },
 
@@ -609,8 +713,9 @@ export const assetService = {
   },
 
   async deleteTemplate(templateId: string): Promise<void> {
-    if (templateId === DEFAULT_AC_TEMPLATE_ID && typeof localStorage !== 'undefined') {
-      localStorage.setItem('emcy_deleted_tpl_ac', '1');
+    const matchedDef = DEFAULT_TEMPLATE_DEFINITIONS.find(d => d.id === templateId);
+    if (matchedDef && typeof localStorage !== 'undefined') {
+      localStorage.setItem(matchedDef.deletedStorageKey, '1');
     }
     await db.checklistTemplates.delete(templateId);
     await db.checklistItems.where('templateId').equals(templateId).delete();

@@ -31,7 +31,7 @@ export function mapSarprasStockToAsset(
   const locationLabel = location.full_name?.trim() || location.name?.trim() || `Lokasi #${location.id}`;
 
   const summaryParts = [
-    `Sarpras: ${stock.qty} unit (B:${stock.condition_good}, KB:${stock.condition_not_good}, RB:${stock.condition_bad})`,
+    `Data Sarpras: ${stock.qty} unit (B:${stock.condition_good}, KB:${stock.condition_not_good}, RB:${stock.condition_bad})`,
   ];
   if (stock.year) {
     summaryParts.push(`Tahun ${stock.year}`);
@@ -46,7 +46,9 @@ export function mapSarprasStockToAsset(
     name: productName,
     category,
     location: locationLabel,
-    status: existing?.lastInspectionAt ? existing.status : deriveStatusFromSarprasStock(stock),
+    // Status awal hasil tarik Sarpras selalu 'unchecked' (Belum Diperiksa)
+    // sampai petugas mengisi lembar ceklis di EMCY.
+    status: existing?.lastInspectionAt ? existing.status : 'unchecked',
     notes: summaryParts.join(' | '),
     photoUrl: existing?.photoUrl,
     lastInspectionAt: existing?.lastInspectionAt,

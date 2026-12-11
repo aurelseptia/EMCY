@@ -2,6 +2,13 @@ import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { db } from '../lib/db';
 import {
+  assetService,
+  DEFAULT_AC_TEMPLATE_ID,
+  DEFAULT_ELECTRONICS_TEMPLATE_ID,
+  DEFAULT_FURNITURE_TEMPLATE_ID,
+  DEFAULT_GENERAL_TEMPLATE_ID,
+} from '../services/assetService';
+import {
   buildSarprasAssetId,
   deriveStatusFromSarprasStock,
   mapSarprasStockToAsset,
@@ -83,6 +90,7 @@ describe('sarprasSyncService', () => {
     const saved = await db.assets.get(assetId);
     expect(saved).toBeDefined();
     expect(saved?.code).toBe('KRS-001');
+    expect(saved?.status).toBe('unchecked');
     expect(saved?.sarprasLocationId).toBe(17);
     expect(saved?.sarprasProductId).toBe(5);
     expect(saved?.sarprasQty).toBe(10);
@@ -155,6 +163,35 @@ describe('sarprasSyncService', () => {
     const asset2 = await db.assets.get(buildSarprasAssetId(25, 9));
     expect(asset1?.location).toBe('Kampus 1 - Gedung A - Ruang Tata Usaha');
     expect(asset2?.location).toBe('Lab Komputer');
-    expect(asset2?.status).toBe('good');
+    expect(asset1?.status).toBe('unchecked');
+    expect(asset2?.status).toBe('unchecked');
+  });
+
+  it('ensures default checklist templates and auto-matches Kursi, AC, Proyektor, and Fasilitas', async () => {
+    await db.checklistTemplates.clear();
+    await db.checklistItems.clear();
+
+    const ensured = await assetService.ensureDefaultChecklistTemplates();
+    expect(ensured.map(t => t.id)).toEqual(
+      expect.arrayContaining([
+        DEFAULT_AC_TEMPLATE_ID,
+        DEFAULT_FURNITURE_TEMPLATE_ID,
+        DEFAULT_ELECTRONICS_TEMPLATE_ID,
+        DEFAULT_GENERAL_TEMPLATE_ID,
+      ])
+    );
+
+    const kursiTpl = await assetService.getTemplateByCategory('Bangku/Meja', 'Kursi Dosen');
+    const acTpl = await assetService.getTemplateByCategory('Elektronik', 'AC Daikin 1 PK');
+    const proyektorTpl = await assetService.getTemplateByCategory('Elektronik', 'Proyektor Epson');
+    const umumTpl = await assetService.getTemplateByCategory('Fasilitas Lainnya', 'Papan Tulis');
+
+    expect(kursiTpl?.id).toBe(DEFAULT_FURNITURE_TEMPLATE_ID);
+    expect(acTpl?.id).toBe(DEFAULT_AC_TEMPLATE_ID);
+    expect(proyektorTpl?.id).toBe(DEFAULT_ELECTRONICS_TEMPLATE_ID);
+    expect(umumTpl?.id).toBe(DEFAULT_GENERAL_TEMPLATE_ID);
+
+    const kursiItems = await assetService.getItemsByTemplateId(DEFAULT_FURNITURE_TEMPLATE_ID);
+    expect(kursiItems.length).toBe(5);
   });
 });
