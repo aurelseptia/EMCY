@@ -110,6 +110,12 @@ export interface LoginParams {
   password: string;
 }
 
+export interface UpdateProfileParams {
+  name: string;
+  email: string;
+  whatsapp?: string;
+}
+
 // Terjemahan pesan error ke bahasa Indonesia
 export function translateAuthError(error: any): string {
   const code = error?.code || '';
@@ -320,6 +326,62 @@ export const authService = {
     }
 
     return currentUser;
+  },
+
+  async updateProfile(uid: string, updates: UpdateProfileParams): Promise<User> {
+    const cleanName = updates.name.trim();
+    const cleanEmail = updates.email.trim().toLowerCase();
+    const rawWa = (updates.whatsapp || '').trim();
+    const cleanWa = rawWa.replace(/[^\d+]/g, '');
+
+    if (!cleanName) {
+      throw new Error('Nama lengkap tidak boleh kosong.');
+    }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(cleanEmail)) {
+      throw new Error('Format alamat email tidak valid.');
+    }
+    if (cleanWa && cleanWa.replace(/\D/g, '').length < 9) {
+      throw new Error('Nomor WhatsApp minimal 9 digit.');
+    }
+
+    const existing = (await db.users.get(uid)) || this.getCurrentUser();
+    if (!existing || existing.uid !== uid) {
+      throw new Error('Data pengguna tidak ditemukan.');
+    }
+
+    const updatedUser: User = {
+      ...existing,
+      name: cleanName,
+      email: cleanEmail,
+      whatsapp: cleanWa || undefined,
+    };
+
+    await db.users.put(updatedUser);
+    this.setCurrentUser(updatedUser);
+
+    if (
+      isFirebaseConfigured() &&
+      firestoreDb &&
+      typeof navigator !== 'undefined' &&
+      navigator.onLine
+    ) {
+      try {
+        const payload: Record<string, unknown> = {
+          uid: updatedUser.uid,
+          role: updatedUser.role,
+          name: updatedUser.name,
+          email: updatedUser.email,
+          whatsapp: cleanWa || '',
+          createdAt: updatedUser.createdAt,
+        };
+        await setDoc(doc(firestoreDb, 'users', uid), payload, { merge: true });
+      } catch (err) {
+        console.warn('Gagal menyinkronkan perubahan profil ke Firestore:', err);
+      }
+    }
+
+    return updatedUser;
   },
 
   async logout(): Promise<void> {

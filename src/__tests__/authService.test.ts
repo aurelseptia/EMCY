@@ -94,4 +94,38 @@ describe('authService (Revisi UAT M-1 & M-2)', () => {
     const migratedPwd = localStorage.getItem('pwd_legacy@kampus.ac.id');
     expect(migratedPwd).toMatch(/^sha256\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
   });
+
+  it('memperbarui nama, nomor WA, dan email petugas lapangan serta menolak WA terlalu pendek', async () => {
+    await db.users.put({
+      uid: 'ob-edit-1',
+      name: 'Petugas Awal',
+      email: 'awal@kampus.ac.id',
+      role: 'ob',
+      createdAt: '2026-12-10T00:00:00.000Z',
+    });
+
+    await expect(
+      authService.updateProfile('ob-edit-1', {
+        name: 'Budi Santoso',
+        email: 'budi@kampus.ac.id',
+        whatsapp: '08123',
+      })
+    ).rejects.toThrow(/minimal 9 digit/i);
+
+    const updated = await authService.updateProfile('ob-edit-1', {
+      name: 'Budi Santoso',
+      email: 'budi@kampus.ac.id',
+      whatsapp: '0812-3456-7890',
+    });
+
+    expect(updated.uid).toBe('ob-edit-1');
+    expect(updated.role).toBe('ob');
+    expect(updated.name).toBe('Budi Santoso');
+    expect(updated.email).toBe('budi@kampus.ac.id');
+    expect(updated.whatsapp).toBe('081234567890');
+
+    const stored = await db.users.get('ob-edit-1');
+    expect(stored?.whatsapp).toBe('081234567890');
+    expect(authService.getCurrentUser()?.name).toBe('Budi Santoso');
+  });
 });

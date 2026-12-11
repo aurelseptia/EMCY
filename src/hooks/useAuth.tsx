@@ -1,5 +1,10 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { authService, type RegisterParams, type LoginParams } from '../services/authService';
+import {
+  authService,
+  type RegisterParams,
+  type LoginParams,
+  type UpdateProfileParams,
+} from '../services/authService';
 import { ensureFreshLocalState } from '../lib/db';
 import type { User, UserRole } from '../types';
 
@@ -8,6 +13,7 @@ interface AuthContextType {
   loading: boolean;
   register: (params: RegisterParams) => Promise<User>;
   login: (params: LoginParams) => Promise<User>;
+  updateProfile: (params: UpdateProfileParams) => Promise<User>;
   logout: () => Promise<void>;
   getDefaultRouteForRole: (role: UserRole) => string;
 }
@@ -61,6 +67,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return loggedUser;
   };
 
+  const updateProfile = async (params: UpdateProfileParams): Promise<User> => {
+    if (!user) {
+      throw new Error('Pengguna belum login.');
+    }
+    const updated = await authService.updateProfile(user.uid, params);
+    setUser(updated);
+    return updated;
+  };
+
   const logout = async (): Promise<void> => {
     await authService.logout();
     setUser(null);
@@ -73,6 +88,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         register,
         login,
+        updateProfile,
         logout,
         getDefaultRouteForRole,
       }}
