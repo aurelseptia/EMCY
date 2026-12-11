@@ -92,7 +92,7 @@ export const KepalaKampusReportModal: React.FC<KepalaKampusReportModalProps> = (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Format Laporan Resmi untuk Ketua Yayasan"
+      title="Format Laporan"
       maxWidth="2xl"
     >
       <div className="space-y-4">
@@ -196,7 +196,7 @@ export const KepalaKampusReportModal: React.FC<KepalaKampusReportModalProps> = (
                   <div className="mt-16 border-b border-slate-400" />
                 )}
                 <div className="mt-1 font-bold text-slate-900 underline underline-offset-4">
-                  {report.approvedByName || signedByName || 'Ketua Sarpras Kampus'}
+                  {report.approvedByName || signedByName || 'Ketua Sarana Prasarana'}
                 </div>
                 {approvalDate && (
                   <div className="text-[10px] text-slate-500">
