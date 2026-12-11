@@ -1,18 +1,20 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Modal } from '../common/Modal';
 import { useToast } from '../../hooks/useToast';
-import { assetService, DEFAULT_AC_TEMPLATE_ID } from '../../services/assetService';
+import { assetService } from '../../services/assetService';
 import { formatTanggalIndonesia } from '../../lib/date';
 import { normalizeAssetCategory } from '../../lib/assetGrouping';
+import { matchBestTemplateForAsset } from '../../lib/defaultChecklistTemplates';
 import type {
   InspectionSchedule,
   Asset,
   ChecklistTemplate,
+  ChecklistItem,
   User,
   ScheduleStatus,
   FrequencyType,
 } from '../../types';
-import { Calendar, Save, Loader2, Search, MapPin, Check, X } from 'lucide-react';
+import { Calendar, Save, Loader2, Search, MapPin, Check, X, ListChecks } from 'lucide-react';
 
 interface ScheduleModalProps {
   isOpen: boolean;
@@ -37,6 +39,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   const [assetSearch, setAssetSearch] = useState('');
   const [selectedLocation, setSelectedLocation] = useState('');
   const [templateId, setTemplateId] = useState('');
+  const [templatePreviewItems, setTemplatePreviewItems] = useState<ChecklistItem[]>([]);
   const [assignedTo, setAssignedTo] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [frequency, setFrequency] = useState<FrequencyType>('daily');
@@ -48,23 +51,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
     allTemplates: ChecklistTemplate[]
   ): string => {
     if (!targetAsset) return '';
-    const cat = normalizeAssetCategory(targetAsset.category);
-    const matching = allTemplates.filter(
-      t => normalizeAssetCategory(t.assetCategory) === cat
-    );
-    if (matching.length === 0) return '';
-    if (/\bac\b/i.test(targetAsset.name)) {
-      const ac = matching.find(
-        t => t.id === DEFAULT_AC_TEMPLATE_ID || /\bac\b/i.test(t.name)
-      );
-      if (ac) return ac.id;
-    } else {
-      const nonAc = matching.find(
-        t => t.id !== DEFAULT_AC_TEMPLATE_ID && !/\bac\b/i.test(t.name)
-      );
-      if (nonAc) return nonAc.id;
-    }
-    return matching[0].id;
+    return matchBestTemplateForAsset(targetAsset.category, targetAsset.name, allTemplates)?.id || '';
   };
 
   useEffect(() => {
@@ -73,6 +60,22 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
     setSelectedLocation('');
     void loadOptions();
   }, [isOpen, scheduleToEdit]);
+
+  useEffect(() => {
+    if (!templateId) {
+      setTemplatePreviewItems([]);
+      return;
+    }
+    let cancelled = false;
+    void assetService.getItemsByTemplateId(templateId).then(items => {
+      if (!cancelled) {
+        setTemplatePreviewItems(items);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [templateId, templates]);
 
   const loadOptions = async () => {
     try {
@@ -153,12 +156,30 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   };
 
   const selectedAsset = assets.find(asset => asset.id === assetId);
-  const matchingTemplates = templates.filter(
-    template =>
-      selectedAsset &&
-      normalizeAssetCategory(template.assetCategory) ===
-        normalizeAssetCategory(selectedAsset.category)
-  );
+  const matchingTemplates = useMemo(() => {
+    if (!selectedAsset) return templates;
+    const best = matchBestTemplateForAsset(selectedAsset.category, selectedAsset.name, templates);
+    const cat = normalizeAssetCategory(selectedAsset.category);
+    const ordered: ChecklistTemplate[] = [];
+    const seen = new Set<string>();
+    if (best) {
+      ordered.push(best);
+      seen.add(best.id);
+    }
+    for (const t of templates) {
+      if (!seen.has(t.id) && normalizeAssetCategory(t.assetCategory) === cat) {
+        ordered.push(t);
+        seen.add(t.id);
+      }
+    }
+    for (const t of templates) {
+      if (!seen.has(t.id)) {
+        ordered.push(t);
+        seen.add(t.id);
+      }
+    }
+    return ordered;
+  }, [selectedAsset, templates]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,7 +193,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       return;
     }
     if (!matchingTemplates.some(template => template.id === templateId)) {
-      toastError('Pilih template yang kategorinya sesuai dengan sarana prasarana.');
+      toastError('Pilih template ceklis yang valid.');
       return;
     }
     if (!dueDate) {
@@ -356,6 +377,21 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
               </option>
             ))}
           </select>
+
+          {/* Preview Butir Ceklis untuk Petugas Lapangan */}
+          {templatePreviewItems.length > 0 && (
+            <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                <ListChecks size={13} className="text-blue-900 shrink-0" />
+                <span>Butir Ceklis yang Akan Diperiksa Petugas ({templatePreviewItems.length}):</span>
+              </div>
+              <ol className="list-decimal pl-4 space-y-1 text-[11px] text-slate-600">
+                {templatePreviewItems.map(item => (
+                  <li key={item.id}>{item.question}</li>
+                ))}
+              </ol>
+            </div>
+          )}
         </div>
 
         {/* Petugas OB yang Ditugaskan */}

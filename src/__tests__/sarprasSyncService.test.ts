@@ -4,9 +4,17 @@ import { db } from '../lib/db';
 import {
   assetService,
   DEFAULT_AC_TEMPLATE_ID,
+  DEFAULT_DISPENSER_TEMPLATE_ID,
   DEFAULT_ELECTRONICS_TEMPLATE_ID,
   DEFAULT_FURNITURE_TEMPLATE_ID,
   DEFAULT_GENERAL_TEMPLATE_ID,
+  DEFAULT_KIPAS_TEMPLATE_ID,
+  DEFAULT_KOMPUTER_TEMPLATE_ID,
+  DEFAULT_KURSI_TEMPLATE_ID,
+  DEFAULT_LEMARI_TEMPLATE_ID,
+  DEFAULT_MEJA_TEMPLATE_ID,
+  DEFAULT_PAPAN_TULIS_TEMPLATE_ID,
+  DEFAULT_PROYEKTOR_TEMPLATE_ID,
 } from '../services/assetService';
 import {
   buildSarprasAssetId,
@@ -167,7 +175,7 @@ describe('sarprasSyncService', () => {
     expect(asset2?.status).toBe('unchecked');
   });
 
-  it('ensures default checklist templates and auto-matches Kursi, AC, Proyektor, and Fasilitas', async () => {
+  it('ensures per-item default checklist templates and auto-matches specific assets', async () => {
     await db.checklistTemplates.clear();
     await db.checklistItems.clear();
 
@@ -175,23 +183,55 @@ describe('sarprasSyncService', () => {
     expect(ensured.map(t => t.id)).toEqual(
       expect.arrayContaining([
         DEFAULT_AC_TEMPLATE_ID,
+        DEFAULT_KURSI_TEMPLATE_ID,
+        DEFAULT_MEJA_TEMPLATE_ID,
+        DEFAULT_LEMARI_TEMPLATE_ID,
+        DEFAULT_PAPAN_TULIS_TEMPLATE_ID,
+        DEFAULT_PROYEKTOR_TEMPLATE_ID,
+        DEFAULT_KIPAS_TEMPLATE_ID,
+        DEFAULT_KOMPUTER_TEMPLATE_ID,
+        DEFAULT_DISPENSER_TEMPLATE_ID,
         DEFAULT_FURNITURE_TEMPLATE_ID,
         DEFAULT_ELECTRONICS_TEMPLATE_ID,
         DEFAULT_GENERAL_TEMPLATE_ID,
       ])
     );
 
-    const kursiTpl = await assetService.getTemplateByCategory('Bangku/Meja', 'Kursi Dosen');
-    const acTpl = await assetService.getTemplateByCategory('Elektronik', 'AC Daikin 1 PK');
-    const proyektorTpl = await assetService.getTemplateByCategory('Elektronik', 'Proyektor Epson');
-    const umumTpl = await assetService.getTemplateByCategory('Fasilitas Lainnya', 'Papan Tulis');
+    expect((await assetService.getTemplateByCategory('Bangku/Meja', 'Kursi Dosen'))?.id).toBe(
+      DEFAULT_KURSI_TEMPLATE_ID
+    );
+    expect((await assetService.getTemplateByCategory('Bangku/Meja', 'Meja Kuliah'))?.id).toBe(
+      DEFAULT_MEJA_TEMPLATE_ID
+    );
+    expect((await assetService.getTemplateByCategory('Bangku/Meja', 'Lemari Besi 2 Pintu'))?.id).toBe(
+      DEFAULT_LEMARI_TEMPLATE_ID
+    );
+    expect((await assetService.getTemplateByCategory('Fasilitas Lainnya', 'Papan Tulis'))?.id).toBe(
+      DEFAULT_PAPAN_TULIS_TEMPLATE_ID
+    );
+    expect((await assetService.getTemplateByCategory('Elektronik', 'AC Daikin 1 PK'))?.id).toBe(
+      DEFAULT_AC_TEMPLATE_ID
+    );
+    expect((await assetService.getTemplateByCategory('Elektronik', 'Proyektor Epson'))?.id).toBe(
+      DEFAULT_PROYEKTOR_TEMPLATE_ID
+    );
+    expect((await assetService.getTemplateByCategory('Elektronik', 'Kipas Angin Dinding'))?.id).toBe(
+      DEFAULT_KIPAS_TEMPLATE_ID
+    );
+    expect((await assetService.getTemplateByCategory('Elektronik', 'Komputer Lab 01'))?.id).toBe(
+      DEFAULT_KOMPUTER_TEMPLATE_ID
+    );
+    expect((await assetService.getTemplateByCategory('Elektronik', 'Dispenser Air Mineral'))?.id).toBe(
+      DEFAULT_DISPENSER_TEMPLATE_ID
+    );
+    expect((await assetService.getTemplateByCategory('Elektronik', 'Speaker Aktif'))?.id).toBe(
+      DEFAULT_ELECTRONICS_TEMPLATE_ID
+    );
+    expect((await assetService.getTemplateByCategory('Fasilitas Lainnya', 'Sofa Tamu'))?.id).toBe(
+      DEFAULT_GENERAL_TEMPLATE_ID
+    );
 
-    expect(kursiTpl?.id).toBe(DEFAULT_FURNITURE_TEMPLATE_ID);
-    expect(acTpl?.id).toBe(DEFAULT_AC_TEMPLATE_ID);
-    expect(proyektorTpl?.id).toBe(DEFAULT_ELECTRONICS_TEMPLATE_ID);
-    expect(umumTpl?.id).toBe(DEFAULT_GENERAL_TEMPLATE_ID);
-
-    const kursiItems = await assetService.getItemsByTemplateId(DEFAULT_FURNITURE_TEMPLATE_ID);
-    expect(kursiItems.length).toBe(5);
+    const kursiItems = await assetService.getItemsByTemplateId(DEFAULT_KURSI_TEMPLATE_ID);
+    expect(kursiItems.length).toBe(4);
   });
 });

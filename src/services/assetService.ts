@@ -14,101 +14,41 @@ import {
 } from 'firebase/firestore';
 import type { Asset, ChecklistTemplate, ChecklistItem, InspectionSchedule, User } from '../types';
 import { normalizeAssetCategory } from '../lib/assetGrouping';
+import {
+  DEFAULT_AC_TEMPLATE_ID,
+  DEFAULT_AC_CHECKLIST_QUESTIONS,
+  DEFAULT_KURSI_TEMPLATE_ID,
+  DEFAULT_MEJA_TEMPLATE_ID,
+  DEFAULT_LEMARI_TEMPLATE_ID,
+  DEFAULT_PAPAN_TULIS_TEMPLATE_ID,
+  DEFAULT_PROYEKTOR_TEMPLATE_ID,
+  DEFAULT_KIPAS_TEMPLATE_ID,
+  DEFAULT_KOMPUTER_TEMPLATE_ID,
+  DEFAULT_DISPENSER_TEMPLATE_ID,
+  DEFAULT_FURNITURE_TEMPLATE_ID,
+  DEFAULT_ELECTRONICS_TEMPLATE_ID,
+  DEFAULT_GENERAL_TEMPLATE_ID,
+  DEFAULT_TEMPLATE_DEFINITIONS,
+  matchBestTemplateForAsset,
+} from '../lib/defaultChecklistTemplates';
 
-export const DEFAULT_AC_TEMPLATE_ID = 'tpl-ac';
-export const DEFAULT_FURNITURE_TEMPLATE_ID = 'tpl-mebel';
-export const DEFAULT_ELECTRONICS_TEMPLATE_ID = 'tpl-elektronik';
-export const DEFAULT_GENERAL_TEMPLATE_ID = 'tpl-fasilitas';
+export {
+  DEFAULT_AC_TEMPLATE_ID,
+  DEFAULT_AC_CHECKLIST_QUESTIONS,
+  DEFAULT_KURSI_TEMPLATE_ID,
+  DEFAULT_MEJA_TEMPLATE_ID,
+  DEFAULT_LEMARI_TEMPLATE_ID,
+  DEFAULT_PAPAN_TULIS_TEMPLATE_ID,
+  DEFAULT_PROYEKTOR_TEMPLATE_ID,
+  DEFAULT_KIPAS_TEMPLATE_ID,
+  DEFAULT_KOMPUTER_TEMPLATE_ID,
+  DEFAULT_DISPENSER_TEMPLATE_ID,
+  DEFAULT_FURNITURE_TEMPLATE_ID,
+  DEFAULT_ELECTRONICS_TEMPLATE_ID,
+  DEFAULT_GENERAL_TEMPLATE_ID,
+};
+
 export const SKIP_UIM_AUTO_IMPORT_KEY = 'emcy_skip_uim_auto_import';
-
-export const DEFAULT_AC_CHECKLIST_QUESTIONS: Array<{ question: string; isRequired: boolean }> = [
-  { question: 'Unit AC menyala normal dan merespons remote control.', isRequired: true },
-  { question: 'Hembusan angin terasa dingin dan merata sesuai pengaturan suhu.', isRequired: true },
-  { question: 'Tidak ada kebocoran air (menetes) dari unit indoor maupun pipa pembuangan.', isRequired: true },
-  { question: 'Filter udara dan kisi-kisi unit indoor bersih serta tidak berdebu tebal.', isRequired: true },
-  { question: 'Tidak terdengar suara bising, getaran abnormal, atau bau tidak sedap.', isRequired: true },
-  { question: 'Kabel daya, stop kontak, dan sakelar/MCB AC aman serta tidak panas.', isRequired: true },
-  { question: 'Unit outdoor (kipas dan kompresor) beroperasi normal tanpa hambatan.', isRequired: true },
-];
-
-export const DEFAULT_FURNITURE_CHECKLIST_QUESTIONS: Array<{ question: string; isRequired: boolean }> = [
-  { question: 'Rangka dan kaki kursi/meja kokoh, tidak bengkok, patah, atau goyang.', isRequired: true },
-  { question: 'Permukaan dudukan, sandaran, atau daun meja utuh (tidak berlubang, retak, atau tajam).', isRequired: true },
-  { question: 'Permukaan bersih serta bebas dari coretan, stiker liar, atau noda membandel.', isRequired: true },
-  { question: 'Baut, mur, atau sambungan las terpasang lengkap dan tidak longgar.', isRequired: true },
-  { question: 'Secara keseluruhan unit layak, nyaman, dan aman digunakan.', isRequired: true },
-];
-
-export const DEFAULT_ELECTRONICS_CHECKLIST_QUESTIONS: Array<{ question: string; isRequired: boolean }> = [
-  { question: 'Perangkat menyala normal dan seluruh fungsi utama bekerja dengan baik.', isRequired: true },
-  { question: 'Kabel daya, steker, dan stop kontak utuh, tidak terkelupas, dan tidak panas.', isRequired: true },
-  { question: 'Bodi/casing perangkat utuh, tidak pecah, berlubang, atau berkarat parah.', isRequired: true },
-  { question: 'Tidak terdapat suara, getaran, bau hangus, atau indikator error yang tidak normal.', isRequired: true },
-  { question: 'Perangkat bersih dari debu tebal dan aman digunakan.', isRequired: true },
-];
-
-export const DEFAULT_GENERAL_CHECKLIST_QUESTIONS: Array<{ question: string; isRequired: boolean }> = [
-  { question: 'Fisik sarana/fasilitas utuh, tidak patah, berlubang, atau rusak berat.', isRequired: true },
-  { question: 'Fungsi utama (pintu, engsel, kunci, papan tulis, lemari, dll.) berjalan lancar.', isRequired: true },
-  { question: 'Permukaan bersih dan bebas dari coretan atau kotoran yang mengganggu.', isRequired: true },
-  { question: 'Posisi penempatan rapi, stabil, dan tidak membahayakan pengguna ruangan.', isRequired: true },
-  { question: 'Secara keseluruhan sarana layak digunakan untuk kegiatan kampus.', isRequired: true },
-];
-
-const DEFAULT_TEMPLATE_DEFINITIONS: Array<{
-  id: string;
-  name: string;
-  assetCategory: string;
-  frequency: ChecklistTemplate['frequency'];
-  deletedStorageKey: string;
-  questions: Array<{ question: string; isRequired: boolean }>;
-  matchesExisting: (t: ChecklistTemplate) => boolean;
-}> = [
-  {
-    id: DEFAULT_AC_TEMPLATE_ID,
-    name: 'Ceklis Pemeriksaan AC',
-    assetCategory: 'Elektronik',
-    frequency: 'weekly',
-    deletedStorageKey: 'emcy_deleted_tpl_ac',
-    questions: DEFAULT_AC_CHECKLIST_QUESTIONS,
-    matchesExisting: t => t.id === DEFAULT_AC_TEMPLATE_ID || /\bac\b/i.test(t.name),
-  },
-  {
-    id: DEFAULT_FURNITURE_TEMPLATE_ID,
-    name: 'Ceklis Pemeriksaan Mebel (Kursi & Meja)',
-    assetCategory: 'Bangku/Meja',
-    frequency: 'weekly',
-    deletedStorageKey: 'emcy_deleted_tpl_mebel',
-    questions: DEFAULT_FURNITURE_CHECKLIST_QUESTIONS,
-    matchesExisting: t =>
-      t.id === DEFAULT_FURNITURE_TEMPLATE_ID ||
-      normalizeAssetCategory(t.assetCategory) === 'Bangku/Meja',
-  },
-  {
-    id: DEFAULT_ELECTRONICS_TEMPLATE_ID,
-    name: 'Ceklis Pemeriksaan Peralatan Elektronik',
-    assetCategory: 'Elektronik',
-    frequency: 'weekly',
-    deletedStorageKey: 'emcy_deleted_tpl_elektronik',
-    questions: DEFAULT_ELECTRONICS_CHECKLIST_QUESTIONS,
-    matchesExisting: t =>
-      t.id === DEFAULT_ELECTRONICS_TEMPLATE_ID ||
-      (t.id !== DEFAULT_AC_TEMPLATE_ID &&
-        !/\bac\b/i.test(t.name) &&
-        normalizeAssetCategory(t.assetCategory) === 'Elektronik'),
-  },
-  {
-    id: DEFAULT_GENERAL_TEMPLATE_ID,
-    name: 'Ceklis Pemeriksaan Fasilitas Umum',
-    assetCategory: 'Fasilitas Lainnya',
-    frequency: 'monthly',
-    deletedStorageKey: 'emcy_deleted_tpl_fasilitas',
-    questions: DEFAULT_GENERAL_CHECKLIST_QUESTIONS,
-    matchesExisting: t =>
-      t.id === DEFAULT_GENERAL_TEMPLATE_ID ||
-      normalizeAssetCategory(t.assetCategory) === 'Fasilitas Lainnya',
-  },
-];
 
 export const assetService = {
   // ===================== CRUD SARANA PRASARANA / ASET =====================
@@ -590,24 +530,7 @@ export const assetService = {
     assetName?: string
   ): Promise<ChecklistTemplate | undefined> {
     const templates = await this.getAllTemplates();
-    if (assetName && /\bac\b/i.test(assetName)) {
-      const acTemplate = templates.find(
-        t => t.id === DEFAULT_AC_TEMPLATE_ID || /\bac\b/i.test(t.name)
-      );
-      if (acTemplate) return acTemplate;
-    }
-    const normalizedCategory = normalizeAssetCategory(category);
-    const nonAcMatch = templates.find(
-      template =>
-        template.id !== DEFAULT_AC_TEMPLATE_ID &&
-        !/\bac\b/i.test(template.name) &&
-        normalizeAssetCategory(template.assetCategory) === normalizedCategory
-    );
-    if (nonAcMatch) return nonAcMatch;
-
-    return templates.find(
-      template => normalizeAssetCategory(template.assetCategory) === normalizedCategory
-    );
+    return matchBestTemplateForAsset(category, assetName, templates);
   },
 
   async getScheduleById(id: string): Promise<InspectionSchedule | undefined> {
