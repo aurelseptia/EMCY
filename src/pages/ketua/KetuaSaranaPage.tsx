@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { assetService } from '../../services/assetService';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { ConfirmDeleteModal } from '../../components/crud/ConfirmDeleteModal';
+import { SarprasImportModal } from '../../components/crud/SarprasImportModal';
 import { Modal } from '../../components/common/Modal';
 import { useToast } from '../../hooks/useToast';
 import { groupAssetsByLocation, normalizeAssetCategory } from '../../lib/assetGrouping';
 import type { Asset } from '../../types';
-import { Search, MapPin, Eye, Trash2, Box } from 'lucide-react';
+import { Search, MapPin, Eye, Trash2, Box, CloudDownload } from 'lucide-react';
 
 export const KetuaSaranaPage: React.FC = () => {
   const { success: toastSuccess, error: toastError } = useToast();
@@ -22,6 +23,11 @@ export const KetuaSaranaPage: React.FC = () => {
 
   const [selectedAssetDetail, setSelectedAssetDetail] = useState<Asset | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+
+  const [isSarprasModalOpen, setIsSarprasModalOpen] = useState(false);
+  const [isDeleteAllModalOpen, setIsDeleteAllModalOpen] = useState(false);
+  const [deleteAllConfirmText, setDeleteAllConfirmText] = useState('');
+  const [isDeletingAll, setIsDeletingAll] = useState(false);
 
   useEffect(() => {
     loadAssets();
@@ -64,6 +70,35 @@ export const KetuaSaranaPage: React.FC = () => {
     setIsDetailModalOpen(true);
   };
 
+  const handleDeleteAllData = async () => {
+    if (deleteAllConfirmText.trim().toUpperCase() !== 'HAPUS') {
+      toastError('Ketik "HAPUS" untuk mengonfirmasi penghapusan seluruh data.');
+      return;
+    }
+    setIsDeletingAll(true);
+    try {
+      const result = await assetService.deleteAllAssetsAndRelatedData();
+      setAssets([]);
+      setIsDeleteAllModalOpen(false);
+      setDeleteAllConfirmText('');
+      const { assets: a, schedules: s, inspections: i, followUps: f, reports: r } =
+        result.deletedLocal;
+      toastSuccess(
+        `Seluruh data dibersihkan: ${a} aset, ${s} jadwal, ${i} inspeksi, ${f} tindak lanjut, ${r} laporan (${result.deletedCloudDocs} dokumen cloud).`
+      );
+      if (result.skippedCloudCollections.length > 0) {
+        toastError(
+          `Sebagian koleksi Firestore belum terhapus (${result.skippedCloudCollections.join(', ')}).`
+        );
+      }
+    } catch (err: any) {
+      console.error(err);
+      toastError(err?.message || 'Gagal menghapus seluruh data sarana prasarana.');
+    } finally {
+      setIsDeletingAll(false);
+    }
+  };
+
   const categories = ['Semua', 'Bangku/Meja', 'Elektronik', 'Transportasi', 'Fasilitas Lainnya'];
 
   const filteredAssets = assets.filter(asset => {
@@ -80,13 +115,38 @@ export const KetuaSaranaPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-          Data Sarana & Prasarana Kampus
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-          Monitoring seluruh inventaris fasilitas kampus dan pengelolaan data sarpras.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+            Data Sarana & Prasarana Kampus
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Monitoring seluruh inventaris fasilitas kampus dan pengelolaan data sarpras.
+          </p>
+        </div>
+
+        <div className="flex flex-col sm:flex-row flex-wrap gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsSarprasModalOpen(true)}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-blue-50 text-blue-800 border border-blue-300 text-xs sm:text-sm font-bold transition active:scale-95"
+          >
+            <CloudDownload size={16} />
+            <span>Tarik Data Sarpras</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteAllConfirmText('');
+              setIsDeleteAllModalOpen(true);
+            }}
+            disabled={isDeletingAll}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs sm:text-sm font-bold transition active:scale-95 disabled:opacity-50"
+          >
+            <Trash2 size={16} />
+            <span>Hapus Semua Data</span>
+          </button>
+        </div>
       </div>
 
       {/* Search Input */}
@@ -246,6 +306,89 @@ export const KetuaSaranaPage: React.FC = () => {
             </div>
           </div>
         )}
+      </Modal>
+
+      <SarprasImportModal
+        isOpen={isSarprasModalOpen}
+        onClose={() => setIsSarprasModalOpen(false)}
+        onImported={async () => {
+          setAssets(await assetService.getAllAssets());
+        }}
+      />
+
+      <Modal
+        isOpen={isDeleteAllModalOpen}
+        onClose={() => {
+          if (!isDeletingAll) {
+            setIsDeleteAllModalOpen(false);
+            setDeleteAllConfirmText('');
+          }
+        }}
+        title="Hapus Seluruh Data Sarana & Penginputan"
+        maxWidth="md"
+      >
+        <div className="space-y-4">
+          <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900 space-y-1.5">
+            <p className="font-bold">
+              Tindakan ini akan mengosongkan seluruh data berikut di perangkat ini & Firebase:
+            </p>
+            <ul className="list-disc pl-5 space-y-0.5">
+              <li>
+                Seluruh <strong>Sarana & Prasarana</strong> (termasuk hasil tarik API Sarpras, data
+                bawaan, dan input manual)
+              </li>
+              <li>
+                Seluruh <strong>Jadwal Pemeriksaan</strong> terkait aset
+              </li>
+              <li>
+                Seluruh <strong>Hasil Inspeksi / Penginputan</strong> dan butir ceklisnya
+              </li>
+              <li>
+                Seluruh <strong>Tindak Lanjut Perbaikan</strong> dan <strong>Laporan</strong>
+              </li>
+            </ul>
+            <p className="pt-1 text-rose-800">
+              Akun pengguna dan template ceklis tetap aman. Data di server utama Sarpras Mahardika
+              tidak terpengaruh.
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">
+              Ketik <span className="font-black text-rose-700">HAPUS</span> untuk konfirmasi:
+            </label>
+            <input
+              type="text"
+              value={deleteAllConfirmText}
+              onChange={e => setDeleteAllConfirmText(e.target.value)}
+              placeholder="Ketik HAPUS"
+              disabled={isDeletingAll}
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-bold tracking-wider uppercase text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-rose-500"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsDeleteAllModalOpen(false);
+                setDeleteAllConfirmText('');
+              }}
+              disabled={isDeletingAll}
+              className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-100 transition disabled:opacity-50"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDeleteAllData()}
+              disabled={isDeletingAll || deleteAllConfirmText.trim().toUpperCase() !== 'HAPUS'}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition disabled:opacity-50"
+            >
+              {isDeletingAll ? 'Menghapus...' : 'Ya, Hapus Semua Data'}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );
