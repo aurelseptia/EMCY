@@ -41,6 +41,7 @@ export const BottomNav: React.FC = () => {
   // Navigasi untuk Ketua Sarpras
   const ketuaNavItems = [
     { to: '/ketua', label: 'Dashboard', icon: LayoutDashboard, end: true },
+    { to: '/ketua/sarana', label: 'Sarana', icon: Box },
     { to: '/ketua/laporan', label: 'Laporan', icon: FileText },
     { to: '/ketua/perbaikan', label: 'Perbaikan', icon: Activity },
     { to: '/ketua/profil', label: 'Profil', icon: User },
