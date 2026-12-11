@@ -482,7 +482,7 @@ export const OBChecklistPage: React.FC = () => {
       </div>
 
       {/* Action Buttons: Simpan Draft & Kirim Hasil */}
-      <div className="sticky bottom-16 sm:bottom-0 z-20 bg-white/90 backdrop-blur-md p-3 rounded-2xl border border-slate-200 shadow-xl grid grid-cols-2 gap-3">
+      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-20 bg-white/95 backdrop-blur-md p-3 rounded-2xl border border-slate-200 shadow-lg grid grid-cols-2 gap-3">
         <button
           type="button"
           onClick={handleManualSaveDraft}

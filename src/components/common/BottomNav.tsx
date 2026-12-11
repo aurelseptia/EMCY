@@ -48,16 +48,22 @@ export const BottomNav: React.FC = () => {
   ];
 
   let items = obNavItems;
+  let activeTextClass = 'text-blue-900';
+  let activeBgClass = 'bg-blue-100 text-blue-900';
   if (user.role === 'pj_sarpras') {
     items = pjNavItems;
+    activeTextClass = 'text-amber-800';
+    activeBgClass = 'bg-amber-100 text-amber-800';
   } else if (user.role === 'ketua_sarpras') {
     items = ketuaNavItems;
+    activeTextClass = 'text-purple-900';
+    activeBgClass = 'bg-purple-100 text-purple-900';
   }
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 shadow-lg pb-safe">
+    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] pb-safe">
       <div
-        className="max-w-lg mx-auto grid h-16"
+        className="max-w-3xl mx-auto px-1 sm:px-4 grid h-16"
         style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
       >
         {items.map(item => {
@@ -68,18 +74,23 @@ export const BottomNav: React.FC = () => {
               to={item.to}
               end={item.end}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center gap-1 select-none transition-all py-1 ${isActive
-                  ? 'text-blue-900 font-bold scale-105'
-                  : 'text-slate-500 hover:text-slate-700 font-medium'
+                `flex flex-col items-center justify-center gap-0.5 select-none transition-colors py-1 min-w-0 ${
+                  isActive
+                    ? `${activeTextClass} font-bold`
+                    : 'text-slate-500 hover:text-slate-800 font-medium'
                 }`
               }
             >
               {({ isActive }) => (
                 <>
-                  <div className={`p-1 rounded-xl transition-all ${isActive ? 'bg-blue-100 text-blue-900' : ''}`}>
-                    <Icon size={20} className={isActive ? 'stroke-[2.5]' : 'stroke-[1.8]'} />
+                  <div
+                    className={`px-2.5 py-1 rounded-xl transition-colors ${
+                      isActive ? activeBgClass : ''
+                    }`}
+                  >
+                    <Icon size={19} className={isActive ? 'stroke-[2.4]' : 'stroke-[1.8]'} />
                   </div>
-                  <span className="text-[11px] leading-tight truncate max-w-[64px] text-center">
+                  <span className="text-[10px] sm:text-xs leading-tight truncate w-full px-0.5 text-center">
                     {item.label}
                   </span>
                 </>

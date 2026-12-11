@@ -9,6 +9,13 @@ export const Navbar: React.FC = () => {
   const navigate = useNavigate();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
+  const roleBadge =
+    user?.role === 'ketua_sarpras'
+      ? { label: 'Kepala Sarpras', cls: 'bg-purple-500/20 text-purple-200 border-purple-400/30' }
+      : user?.role === 'pj_sarpras'
+        ? { label: 'PJ Sarpras', cls: 'bg-amber-500/20 text-amber-200 border-amber-400/30' }
+        : { label: 'Petugas Lapangan', cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' };
+
   const handleConfirmLogout = async () => {
     await logout();
     navigate('/login');
@@ -16,13 +23,31 @@ export const Navbar: React.FC = () => {
 
   return (
     <>
-      <header className="bg-slate-900 border-b border-slate-800 text-white sticky top-0 z-30 shadow-md">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
-          <div className="min-w-0 truncate font-bold text-sm sm:text-base" title={user?.name}>
-            {user?.name}
+      <header className="bg-slate-900 border-b border-slate-800 text-white shadow-md pt-safe w-full">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="font-black tracking-tight text-sm sm:text-base text-white shrink-0">
+              EMCY
+            </span>
+            {user && (
+              <>
+                <span className="text-slate-600 hidden sm:inline">•</span>
+                <span
+                  className="min-w-0 truncate font-semibold text-xs sm:text-sm text-slate-200"
+                  title={user.name}
+                >
+                  {user.name}
+                </span>
+                <span
+                  className={`hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${roleBadge.cls}`}
+                >
+                  {roleBadge.label}
+                </span>
+              </>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <ScheduleNotifications />
 
             {user && (
