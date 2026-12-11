@@ -77,14 +77,14 @@ service cloud.firestore {
       allow read: if isManager() || (isOB() && resource.data.obId == request.auth.uid);
       allow create: if isSignedIn() && request.resource.data.obId == request.auth.uid;
       allow update: if isManager() || (isOB() && resource.data.obId == request.auth.uid);
-      allow delete: if isKetua();
+      allow delete: if isManager();
     }
 
     // Koleksi butir hasil pemeriksaan
     match /inspectionResults/{resultId} {
       allow read: if isSignedIn();
       allow create, update: if isSignedIn();
-      allow delete: if isKetua();
+      allow delete: if isManager();
     }
 
     // Koleksi tindak lanjut perbaikan

@@ -16,6 +16,7 @@ import type { Asset, ChecklistTemplate, ChecklistItem, InspectionSchedule, User 
 import { normalizeAssetCategory } from '../lib/assetGrouping';
 
 export const DEFAULT_AC_TEMPLATE_ID = 'tpl-ac';
+export const SKIP_UIM_AUTO_IMPORT_KEY = 'emcy_skip_uim_auto_import';
 
 export const DEFAULT_AC_CHECKLIST_QUESTIONS: Array<{ question: string; isRequired: boolean }> = [
   { question: 'Unit AC menyala normal dan merespons remote control.', isRequired: true },
@@ -151,10 +152,132 @@ export const assetService = {
     }
 
     await db.assets.bulkPut(assets);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(SKIP_UIM_AUTO_IMPORT_KEY);
+    }
 
     return {
       restored: assets.length,
       added: assets.filter(asset => !existingIds.has(asset.id)).length,
+    };
+  },
+
+  /**
+   * Menghapus seluruh data sarana prasarana beserta semua tabel terkait
+   * (jadwal, inspeksi/penginputan, butir hasil inspeksi, tindak lanjut, laporan,
+   * dan antrean sync) di lokal (IndexedDB) maupun Firebase Firestore.
+   * Akun pengguna dan template ceklis tetap dipertahankan.
+   */
+  async deleteAllAssetsAndRelatedData(): Promise<{
+    deletedLocal: {
+      assets: number;
+      schedules: number;
+      inspections: number;
+      inspectionResults: number;
+      followUps: number;
+      reports: number;
+    };
+    deletedCloudDocs: number;
+    skippedCloudCollections: string[];
+  }> {
+    const [assetsCount, schedulesCount, inspectionsCount, resultsCount, followUpsCount, reportsCount] =
+      await Promise.all([
+        db.assets.count(),
+        db.inspectionSchedules.count(),
+        db.inspections.count(),
+        db.inspectionResults.count(),
+        db.maintenanceFollowUps.count(),
+        db.reports.count(),
+      ]);
+
+    const relatedEntityTypes = new Set([
+      'assets',
+      'inspectionSchedules',
+      'inspections',
+      'inspectionResults',
+      'maintenanceFollowUps',
+      'reports',
+    ]);
+
+    await db.transaction(
+      'rw',
+      [
+        db.assets,
+        db.inspectionSchedules,
+        db.inspections,
+        db.inspectionResults,
+        db.maintenanceFollowUps,
+        db.reports,
+        db.syncQueue,
+      ],
+      async () => {
+        await Promise.all([
+          db.assets.clear(),
+          db.inspectionSchedules.clear(),
+          db.inspections.clear(),
+          db.inspectionResults.clear(),
+          db.maintenanceFollowUps.clear(),
+          db.reports.clear(),
+        ]);
+
+        const queued = await db.syncQueue.toArray();
+        const relatedQueueIds = queued
+          .filter(item => relatedEntityTypes.has(item.entityType))
+          .map(item => item.id);
+        if (relatedQueueIds.length > 0) {
+          await db.syncQueue.bulkDelete(relatedQueueIds);
+        }
+      }
+    );
+
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SKIP_UIM_AUTO_IMPORT_KEY, '1');
+    }
+
+    let deletedCloudDocs = 0;
+    const skippedCloudCollections: string[] = [];
+
+    if (isOnlineAndFirebaseReady() && firestoreDb) {
+      const firestore = firestoreDb;
+      const collectionsToClear = [
+        'assets',
+        'inspectionSchedules',
+        'inspections',
+        'inspectionResults',
+        'maintenanceFollowUps',
+        'reports',
+      ];
+
+      for (const colName of collectionsToClear) {
+        try {
+          const snapshot = await getDocs(collection(firestore, colName));
+          const docs = snapshot.docs.filter(item => item.id !== '_init');
+          for (let offset = 0; offset < docs.length; offset += 450) {
+            const batch = writeBatch(firestore);
+            docs.slice(offset, offset + 450).forEach(docSnap => {
+              batch.delete(doc(firestore, colName, docSnap.id));
+            });
+            await batch.commit();
+            deletedCloudDocs += Math.min(450, docs.length - offset);
+          }
+        } catch (err) {
+          console.warn(`Gagal menghapus koleksi Firestore "${colName}":`, err);
+          skippedCloudCollections.push(colName);
+        }
+      }
+    }
+
+    return {
+      deletedLocal: {
+        assets: assetsCount,
+        schedules: schedulesCount,
+        inspections: inspectionsCount,
+        inspectionResults: resultsCount,
+        followUps: followUpsCount,
+        reports: reportsCount,
+      },
+      deletedCloudDocs,
+      skippedCloudCollections,
     };
   },
 
