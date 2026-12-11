@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Modal } from '../common/Modal';
 import { useToast } from '../../hooks/useToast';
 import { assetService, DEFAULT_AC_TEMPLATE_ID } from '../../services/assetService';
@@ -12,7 +12,7 @@ import type {
   ScheduleStatus,
   FrequencyType,
 } from '../../types';
-import { Calendar, Save, Loader2 } from 'lucide-react';
+import { Calendar, Save, Loader2, Search, MapPin, Check, X } from 'lucide-react';
 
 interface ScheduleModalProps {
   isOpen: boolean;
@@ -35,6 +35,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
 
   const [assetId, setAssetId] = useState('');
   const [assetSearch, setAssetSearch] = useState('');
+  const [selectedLocation, setSelectedLocation] = useState('');
   const [templateId, setTemplateId] = useState('');
   const [assignedTo, setAssignedTo] = useState('');
   const [dueDate, setDueDate] = useState('');
@@ -69,6 +70,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setAssetSearch('');
+    setSelectedLocation('');
     void loadOptions();
   }, [isOpen, scheduleToEdit]);
 
@@ -121,15 +123,34 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
     }
   };
 
-  const filteredAssets = assets.filter(a => {
+  const uniqueLocations = useMemo(() => {
+    const locs = new Set<string>();
+    assets.forEach(a => {
+      if (a.location?.trim()) locs.add(a.location.trim());
+    });
+    return Array.from(locs).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [assets]);
+
+  const filteredAssets = useMemo(() => {
     const q = assetSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      a.name.toLowerCase().includes(q) ||
-      a.code.toLowerCase().includes(q) ||
-      a.location.toLowerCase().includes(q)
-    );
-  });
+    return assets.filter(a => {
+      if (selectedLocation && a.location.trim() !== selectedLocation) return false;
+      if (!q) return true;
+      return (
+        a.name.toLowerCase().includes(q) ||
+        a.code.toLowerCase().includes(q) ||
+        a.location.toLowerCase().includes(q) ||
+        a.category.toLowerCase().includes(q)
+      );
+    });
+  }, [assets, assetSearch, selectedLocation]);
+
+  const visibleAssets = filteredAssets.slice(0, 60);
+
+  const handleSelectAsset = (nextAsset: Asset) => {
+    setAssetId(nextAsset.id);
+    setTemplateId(pickBestTemplateId(nextAsset, templates));
+  };
 
   const selectedAsset = assets.find(asset => asset.id === assetId);
   const matchingTemplates = templates.filter(
@@ -203,54 +224,116 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       maxWidth="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        {/* Pilih Sarana Prasarana */}
-        <div className="space-y-1.5">
-          <label className="block text-xs font-semibold text-slate-700">
-            Sarana Prasarana <span className="text-rose-500">*</span>
-          </label>
-          <input
-            type="text"
-            value={assetSearch}
-            onChange={e => {
-              const q = e.target.value;
-              setAssetSearch(q);
-              const lowered = q.trim().toLowerCase();
-              const nextFiltered = assets.filter(
-                a =>
-                  !lowered ||
-                  a.name.toLowerCase().includes(lowered) ||
-                  a.code.toLowerCase().includes(lowered) ||
-                  a.location.toLowerCase().includes(lowered)
-              );
-              if (nextFiltered.length > 0 && !nextFiltered.some(a => a.id === assetId)) {
-                const first = nextFiltered[0];
-                setAssetId(first.id);
-                setTemplateId(pickBestTemplateId(first, templates));
-              }
-            }}
-            placeholder="Filter ruangan, nama barang, atau kode..."
-            className="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:outline-hidden focus:ring-2 focus:ring-blue-900"
-          />
-          <select
-            required
-            value={assetId}
-            onChange={e => {
-              const nextAssetId = e.target.value;
-              const nextAsset = assets.find(asset => asset.id === nextAssetId);
-              setAssetId(nextAssetId);
-              setTemplateId(pickBestTemplateId(nextAsset, templates));
-            }}
-            className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-900 bg-white"
-          >
-            {filteredAssets.length === 0 && (
-              <option value="">Tidak ada sarana prasarana ditemukan</option>
+        {/* Pilih Sarana Prasarana (Single-Select dengan Filter Ruangan & Pencarian) */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="block text-xs font-semibold text-slate-700">
+              Pilih 1 Sarana Prasarana <span className="text-rose-500">*</span>
+            </label>
+            <span className="text-[11px] text-slate-500">
+              {filteredAssets.length} dari {assets.length} item
+            </span>
+          </div>
+
+          {/* Filter Ruangan & Pencarian */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <select
+              value={selectedLocation}
+              onChange={e => setSelectedLocation(e.target.value)}
+              className="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-blue-900"
+            >
+              <option value="">Semua Ruangan ({uniqueLocations.length})</option>
+              {uniqueLocations.map(loc => (
+                <option key={loc} value={loc}>
+                  {loc}
+                </option>
+              ))}
+            </select>
+
+            <div className="relative">
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                type="text"
+                value={assetSearch}
+                onChange={e => setAssetSearch(e.target.value)}
+                placeholder="Cari nama barang atau kode..."
+                className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-900"
+              />
+              {assetSearch && (
+                <button
+                  type="button"
+                  onClick={() => setAssetSearch('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label="Hapus pencarian"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Item Terpilih */}
+          {selectedAsset && (
+            <div className="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
+                <div className="font-bold text-blue-950 truncate">
+                  Terpilih: [{selectedAsset.code}] {selectedAsset.name}
+                </div>
+                <div className="text-[11px] text-blue-800 truncate flex items-center gap-1">
+                  <MapPin size={11} className="shrink-0" />
+                  <span className="truncate">{selectedAsset.location}</span>
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded-md bg-blue-900 text-white text-[10px] font-bold shrink-0">
+                1 Item
+              </span>
+            </div>
+          )}
+
+          {/* Daftar Pilihan Single-Select */}
+          <div className="max-h-44 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100 bg-white">
+            {visibleAssets.length === 0 ? (
+              <div className="p-4 text-center text-xs text-slate-500">
+                Tidak ada sarana prasarana yang cocok dengan filter.
+              </div>
+            ) : (
+              visibleAssets.map(a => {
+                const isSelected = a.id === assetId;
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() => handleSelectAsset(a)}
+                    className={`w-full text-left px-3 py-2 transition flex items-center justify-between gap-2 ${
+                      isSelected ? 'bg-blue-50/90' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-bold text-blue-900 bg-blue-100/70 px-1.5 py-0.5 rounded">
+                          {a.code}
+                        </span>
+                        <span className="text-xs font-bold text-slate-900 truncate">{a.name}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                        {a.location} · {a.category}
+                      </div>
+                    </div>
+                    {isSelected && <Check size={16} className="text-blue-900 shrink-0" />}
+                  </button>
+                );
+              })
             )}
-            {filteredAssets.map(a => (
-              <option key={a.id} value={a.id}>
-                [{a.code}] {a.name} — {a.location}
-              </option>
-            ))}
-          </select>
+            {filteredAssets.length > visibleAssets.length && (
+              <div className="px-3 py-1.5 bg-slate-50 text-[11px] text-slate-500 text-center">
+                Menampilkan {visibleAssets.length} dari {filteredAssets.length} item — gunakan filter
+                ruangan atau pencarian untuk mempersempit.
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Pilih Template Ceklis */}

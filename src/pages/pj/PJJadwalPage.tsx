@@ -18,6 +18,7 @@ import {
   MapPin,
   ClipboardList,
   Eye,
+  Search,
 } from 'lucide-react';
 
 export const PJJadwalPage: React.FC = () => {
@@ -27,6 +28,7 @@ export const PJJadwalPage: React.FC = () => {
     Array<InspectionSchedule & { asset?: Asset; template?: ChecklistTemplate }>
   >([]);
   const [filter, setFilter] = useState<'all' | 'pending' | 'completed'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
 
   // Modal State
@@ -96,9 +98,17 @@ export const PJJadwalPage: React.FC = () => {
   };
 
   const filtered = schedules.filter(s => {
-    if (filter === 'pending') return s.status === 'pending';
-    if (filter === 'completed') return s.status === 'completed';
-    return true;
+    if (filter === 'pending' && s.status !== 'pending') return false;
+    if (filter === 'completed' && s.status !== 'completed') return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (s.asset?.name || '').toLowerCase().includes(q) ||
+      (s.asset?.code || '').toLowerCase().includes(q) ||
+      (s.asset?.location || '').toLowerCase().includes(q) ||
+      (s.assignedToName || '').toLowerCase().includes(q) ||
+      (s.template?.name || '').toLowerCase().includes(q)
+    );
   });
 
   return (
@@ -121,6 +131,18 @@ export const PJJadwalPage: React.FC = () => {
           <Plus size={16} />
           <span>Buat Jadwal Baru</span>
         </button>
+      </div>
+
+      {/* Search Input */}
+      <div className="relative">
+        <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={e => setSearchQuery(e.target.value)}
+          placeholder="Cari nama sarana, kode, ruangan, atau petugas OB..."
+          className="w-full pl-10 pr-4 py-2.5 bg-white rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+        />
       </div>
 
       {/* Filter Tabs */}
