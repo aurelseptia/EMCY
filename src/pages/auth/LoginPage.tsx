@@ -137,9 +137,8 @@ export const LoginPage: React.FC = () => {
           <div className="mt-4 rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 flex items-start gap-2">
             <Lock size={15} className="text-blue-900 shrink-0 mt-0.5" />
             <p className="leading-relaxed">
-              <span className="font-semibold text-slate-800">Akses Terverifikasi Kampus.</span>{' '}
-              Setiap pendaftar baru wajib diverifikasi dan disetujui Admin (Kepala Sarpras)
-              sebelum dapat masuk ke sistem.
+              <span className="font-semibold text-slate-800">Akses Terverifikasi.</span>{' '}
+              Setiap pendaftar baru wajib diverifikasi dan disetujui Adminsebelum dapat masuk ke sistem.
             </p>
           </div>
         </div>

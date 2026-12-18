@@ -117,7 +117,7 @@ export const RegisterPage: React.FC = () => {
           <div className="mb-5 pb-3 border-b border-slate-100">
             <h2 className="text-lg font-bold text-slate-900">Registrasi Akun Petugas</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Akun baru memerlukan verifikasi dan persetujuan Admin (Kepala Sarpras) sebelum bisa masuk.
+              Akun baru memerlukan verifikasi dan persetujuan Admin sebelum bisa masuk.
             </p>
           </div>
 
@@ -201,12 +201,11 @@ export const RegisterPage: React.FC = () => {
                 <div className="ml-1">
                   <div className="flex items-center gap-1.5 font-bold text-sm text-amber-950">
                     <UserCheck size={16} className="text-amber-700" />
-                    <span>Verifikasi Wajib oleh Admin Kampus</span>
+                    <span>Verifikasi Wajib oleh Admin</span>
                   </div>
                   <p className="text-xs text-amber-900/90 mt-1 leading-relaxed">
                     Setelah mendaftar, status akun Anda adalah <strong>Menunggu Verifikasi</strong>.
-                    Admin (Kepala Sarpras) akan memeriksa identitas Anda, menentukan role
-                    (OB / PJ Sarpras / Kepala Sarpras), lalu menyetujui akses masuk.
+                    Admin akan memeriksa identitas Anda, menentukan role, lalu menyetujui akses masuk.
                   </p>
                 </div>
               </div>
