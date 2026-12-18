@@ -47,13 +47,13 @@ service cloud.firestore {
     // - Hanya Admin (Kepala Sarpras / Ketua) yang boleh menyetujui, menolak, mengubah role, atau menonaktifkan
     match /users/{uid} {
       allow read: if (isSignedIn() && request.auth.uid == uid) || isManager();
-      allow create: if isKetua()
-        || (isSignedIn()
+      allow create: if (isSignedIn()
           && request.auth.uid == uid
           && request.resource.data.uid == uid
           && request.resource.data.role == 'ob'
           && request.resource.data.verificationStatus == 'pending'
-          && request.resource.data.get('disabled', false) == false);
+          && request.resource.data.get('disabled', false) == false)
+        || isKetua();
       allow update: if isKetua()
         || (isAssignedUser()
           && request.auth.uid == uid

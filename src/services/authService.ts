@@ -172,10 +172,11 @@ export const authService = {
     clearLocalPasswordHashes();
     const now = new Date().toISOString();
 
-    let uid: string;
+    let createdUser: import('firebase/auth').User | null = null;
     try {
       const userCredential = await createUserWithEmailAndPassword(firebaseAuth, cleanEmail, password);
-      uid = userCredential.user.uid;
+      createdUser = userCredential.user;
+      const uid = createdUser.uid;
 
       const pendingUser: User = {
         uid,
@@ -195,6 +196,10 @@ export const authService = {
 
       return pendingUser;
     } catch (err: any) {
+      // Jika penulisan Firestore gagal setelah akun Auth terbuat, hapus akun Auth agar email tidak nyangkut
+      if (createdUser) {
+        await createdUser.delete().catch(() => {});
+      }
       await firebaseSignOut(firebaseAuth).catch(() => {});
       console.error('Firebase Register Error:', err);
       throw new Error(translateAuthError(err));
