@@ -2,11 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { assetService } from '../../services/assetService';
 import { reportService } from '../../services/reportService';
+import {
+  userAdminService,
+  getEffectiveVerificationStatus,
+} from '../../services/userAdminService';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import type { Asset, Report } from '../../types';
 import {
   FileText,
   ArrowRight,
+  UserCheck,
 } from 'lucide-react';
 
 export const KetuaDashboardPage: React.FC = () => {
@@ -14,9 +19,16 @@ export const KetuaDashboardPage: React.FC = () => {
 
   const [assets, setAssets] = useState<Asset[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
+  const [pendingUserCount, setPendingUserCount] = useState(0);
 
   useEffect(() => {
     loadData();
+    const unsub = userAdminService.subscribeUsers(list => {
+      setPendingUserCount(
+        list.filter(u => getEffectiveVerificationStatus(u) === 'pending').length
+      );
+    });
+    return () => unsub();
   }, []);
 
   const loadData = async () => {
@@ -71,7 +83,18 @@ export const KetuaDashboardPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center flex-wrap gap-2">
+            <button
+              onClick={() => navigate('/ketua/verifikasi')}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
+                pendingUserCount > 0
+                  ? 'bg-amber-50 text-amber-900 hover:bg-amber-100 border-amber-300'
+                  : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border-slate-200'
+              }`}
+            >
+              <UserCheck size={15} />
+              <span>Verifikasi Akun ({pendingUserCount})</span>
+            </button>
             <button
               onClick={() => navigate('/ketua/laporan')}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-50 text-purple-900 hover:bg-purple-100 text-xs font-bold border border-purple-200 transition"

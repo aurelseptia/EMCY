@@ -51,14 +51,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       case 'ketua_sarpras':
         return '/ketua';
       default:
-        return '/register';
+        return '/login';
     }
   };
 
   const register = async (params: RegisterParams): Promise<User> => {
-    const newUser = await authService.register(params);
-    setUser(newUser);
-    return newUser;
+    // Pendaftaran baru berstatus `pending` — jangan set user aktif sebelum diverifikasi Admin
+    return authService.register(params);
   };
 
   const login = async (params: LoginParams): Promise<User> => {

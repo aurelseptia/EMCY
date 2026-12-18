@@ -1,13 +1,30 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { ScheduleNotifications } from './ScheduleNotifications';
-import { LogOut } from 'lucide-react';
+import {
+  userAdminService,
+  getEffectiveVerificationStatus,
+} from '../../services/userAdminService';
+import { LogOut, UserCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 export const Navbar: React.FC = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [pendingUserCount, setPendingUserCount] = useState(0);
+
+  useEffect(() => {
+    if (user?.role !== 'ketua_sarpras') {
+      setPendingUserCount(0);
+      return;
+    }
+    const unsub = userAdminService.subscribeUsers(list => {
+      const count = list.filter(u => getEffectiveVerificationStatus(u) === 'pending').length;
+      setPendingUserCount(count);
+    });
+    return () => unsub();
+  }, [user?.role]);
 
   const roleBadge =
     user?.role === 'ketua_sarpras'
@@ -48,6 +65,23 @@ export const Navbar: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {user?.role === 'ketua_sarpras' && (
+              <button
+                onClick={() => navigate('/ketua/verifikasi')}
+                title="Verifikasi pendaftaran akun petugas"
+                className="relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-purple-800/70 hover:bg-purple-700 text-purple-100 text-xs font-bold transition"
+                aria-label="Verifikasi Akun"
+              >
+                <UserCheck size={16} />
+                <span className="hidden sm:inline">Verifikasi</span>
+                {pendingUserCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">
+                    {pendingUserCount}
+                  </span>
+                )}
+              </button>
+            )}
+
             <ScheduleNotifications />
 
             {user && (

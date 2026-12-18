@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
-import { ShieldCheck, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { ShieldCheck, Lock, Eye, EyeOff, Loader2 } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const { login, getDefaultRouteForRole } = useAuth();
@@ -126,12 +126,21 @@ export const LoginPage: React.FC = () => {
             </div>
           </form>
 
-          {/* Tautan ke Registrasi */}
+          {/* Tautan ke Registrasi + Info Verifikasi Admin */}
           <div className="mt-6 text-center text-xs sm:text-sm text-slate-600 border-t border-slate-100 pt-4">
             Belum punya akun?{' '}
             <Link to="/register" className="font-bold text-blue-900 hover:underline">
               Daftar
             </Link>
+          </div>
+
+          <div className="mt-4 rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 flex items-start gap-2">
+            <Lock size={15} className="text-blue-900 shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              <span className="font-semibold text-slate-800">Akses Terverifikasi Kampus.</span>{' '}
+              Setiap pendaftar baru wajib diverifikasi dan disetujui Admin (Kepala Sarpras)
+              sebelum dapat masuk ke sistem.
+            </p>
           </div>
         </div>
       </div>

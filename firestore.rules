@@ -9,10 +9,21 @@ service cloud.firestore {
       return /databases/$(database)/documents/users/$(request.auth.uid);
     }
 
+    function userDoc() {
+      return get(userDocPath()).data;
+    }
+
+    // Hanya pengguna yang sudah diverifikasi Admin (`approved`), aktif, dan memiliki role sah
+    function isAssignedUser() {
+      return isSignedIn()
+        && exists(userDocPath())
+        && userDoc().get('disabled', false) != true
+        && userDoc().get('verificationStatus', 'approved') == 'approved'
+        && userDoc().role in ['ob', 'pj_sarpras', 'ketua_sarpras'];
+    }
+
     function userRole() {
-      return isSignedIn() && exists(userDocPath())
-        ? get(userDocPath()).data.role
-        : null;
+      return isAssignedUser() ? userDoc().role : null;
     }
 
     function isOB() {
@@ -31,24 +42,31 @@ service cloud.firestore {
       return isPJ() || isKetua();
     }
 
-    // Koleksi pengguna: pendaftaran mandiri dibatasi hanya role 'ob' (UAT M-1)
+    // Koleksi pengguna:
+    // - Pendaftaran mandiri WAJIB berstatus `pending` dan role `ob` (tidak bisa langsung masuk)
+    // - Hanya Admin (Kepala Sarpras / Ketua) yang boleh menyetujui, menolak, mengubah role, atau menonaktifkan
     match /users/{uid} {
-      allow read: if isSignedIn() && (request.auth.uid == uid || isManager());
-      allow create: if isSignedIn()
-        && request.auth.uid == uid
-        && request.resource.data.uid == uid
-        && request.resource.data.role == 'ob';
-      allow update: if isKetua()
+      allow read: if (isSignedIn() && request.auth.uid == uid) || isManager();
+      allow create: if isKetua()
         || (isSignedIn()
           && request.auth.uid == uid
+          && request.resource.data.uid == uid
+          && request.resource.data.role == 'ob'
+          && request.resource.data.verificationStatus == 'pending'
+          && request.resource.data.get('disabled', false) == false);
+      allow update: if isKetua()
+        || (isAssignedUser()
+          && request.auth.uid == uid
           && request.resource.data.role == resource.data.role
-          && request.resource.data.uid == resource.data.uid);
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.get('disabled', false) == resource.data.get('disabled', false)
+          && request.resource.data.get('verificationStatus', 'approved') == resource.data.get('verificationStatus', 'approved'));
       allow delete: if isKetua();
     }
 
-    // Koleksi sarana prasarana / aset
+    // Koleksi sarana prasarana / aset: hanya pengguna terverifikasi
     match /assets/{assetId} {
-      allow read: if isSignedIn();
+      allow read: if isAssignedUser();
       allow create, delete: if isManager();
       allow update: if isManager()
         || (isOB()
@@ -58,13 +76,13 @@ service cloud.firestore {
 
     // Koleksi template ceklis
     match /checklistTemplates/{templateId} {
-      allow read: if isSignedIn();
+      allow read: if isAssignedUser();
       allow create, update, delete: if isManager();
     }
 
     // Koleksi jadwal pemeriksaan
     match /inspectionSchedules/{scheduleId} {
-      allow read: if isSignedIn();
+      allow read: if isAssignedUser();
       allow create, delete: if isManager();
       allow update: if isManager()
         || (isOB()
@@ -75,21 +93,21 @@ service cloud.firestore {
     // Koleksi pemeriksaan (inspeksi)
     match /inspections/{inspectionId} {
       allow read: if isManager() || (isOB() && resource.data.obId == request.auth.uid);
-      allow create: if isSignedIn() && request.resource.data.obId == request.auth.uid;
+      allow create: if isAssignedUser() && request.resource.data.obId == request.auth.uid;
       allow update: if isManager() || (isOB() && resource.data.obId == request.auth.uid);
       allow delete: if isManager();
     }
 
     // Koleksi butir hasil pemeriksaan
     match /inspectionResults/{resultId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn();
+      allow read: if isAssignedUser();
+      allow create, update: if isAssignedUser();
       allow delete: if isManager();
     }
 
     // Koleksi tindak lanjut perbaikan
     match /maintenanceFollowUps/{followUpId} {
-      allow read: if isSignedIn();
+      allow read: if isAssignedUser();
       allow create, update, delete: if isManager();
     }
 

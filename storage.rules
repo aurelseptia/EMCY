@@ -1,8 +1,13 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    function isSignedIn() {
-      return request.auth != null;
+    // Hanya pengguna yang sudah diverifikasi Admin (`approved`) dan aktif di Firestore `users/{uid}`
+    function isAssignedUser() {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('disabled', false) != true
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('verificationStatus', 'approved') == 'approved'
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['ob', 'pj_sarpras', 'ketua_sarpras'];
     }
 
     function isValidImageUpload() {
@@ -13,14 +18,14 @@ service firebase.storage {
 
     // Foto bukti butir pemeriksaan
     match /inspections/{inspectionId}/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() && isValidImageUpload();
+      allow read: if isAssignedUser();
+      allow write: if isAssignedUser() && isValidImageUpload();
     }
 
     // Foto aset sarana prasarana
     match /assets/{fileName} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() && isValidImageUpload();
+      allow read: if isAssignedUser();
+      allow write: if isAssignedUser() && isValidImageUpload();
     }
 
     // Tolak path lain secara default

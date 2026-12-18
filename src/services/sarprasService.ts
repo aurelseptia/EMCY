@@ -1,3 +1,4 @@
+import { firebaseAuth } from './firebase';
 import type {
   SarprasCategory,
   SarprasDataResponse,
@@ -75,13 +76,26 @@ function mapHttpErrorMessage(status: number, serverMessage?: string): string {
 
 async function sarprasFetch<T>(path: string, signal?: AbortSignal): Promise<T> {
   const url = `${getProxyBaseUrl()}${path.startsWith('/') ? path : `/${path}`}`;
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+
+  if (firebaseAuth?.currentUser) {
+    try {
+      const idToken = await firebaseAuth.currentUser.getIdToken();
+      if (idToken) {
+        headers['X-Firebase-Token'] = idToken;
+      }
+    } catch {
+      // Abaikan bila gagal mengambil token (mis. mode tes)
+    }
+  }
+
   let response: Response;
   try {
     response = await fetch(url, {
       method: 'GET',
-      headers: {
-        Accept: 'application/json',
-      },
+      headers,
       signal,
     });
   } catch (err) {

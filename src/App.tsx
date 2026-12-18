@@ -94,6 +94,11 @@ const KetuaPerbaikanPage = lazy(() =>
 const KetuaProfilPage = lazy(() =>
   import('./pages/ketua/KetuaProfilPage').then(module => ({ default: module.KetuaProfilPage }))
 );
+const KetuaVerifikasiPage = lazy(() =>
+  import('./pages/ketua/KetuaVerifikasiPage').then(module => ({
+    default: module.KetuaVerifikasiPage,
+  }))
+);
 
 // Component for Root & Wildcard Redirection
 const RootRedirect: React.FC = () => {
@@ -132,7 +137,7 @@ export default function App() {
           }
         >
           <Routes>
-            {/* Public Auth Routes: Register & Login (dialihkan ke dashboard jika sudah login) */}
+            {/* Public Auth Routes: Register (menunggu verifikasi Admin) & Login */}
             <Route element={<PublicAuthRoute />}>
               <Route path="/register" element={<RegisterPage />} />
               <Route path="/login" element={<LoginPage />} />
@@ -183,6 +188,7 @@ export default function App() {
                   path="/ketua/persetujuan"
                   element={<Navigate to="/ketua/laporan" replace />}
                 />
+                <Route path="/ketua/verifikasi" element={<KetuaVerifikasiPage />} />
                 <Route path="/ketua/profil" element={<KetuaProfilPage />} />
               </Route>
             </Route>

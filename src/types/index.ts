@@ -1,4 +1,5 @@
 export type UserRole = 'ob' | 'pj_sarpras' | 'ketua_sarpras';
+export type VerificationStatus = 'pending' | 'approved' | 'rejected';
 
 export interface User {
   uid: string;
@@ -6,6 +7,11 @@ export interface User {
   email: string;
   whatsapp?: string;
   role: UserRole;
+  verificationStatus?: VerificationStatus;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  rejectionReason?: string;
+  disabled?: boolean;
   createdAt: string;
 }
 
